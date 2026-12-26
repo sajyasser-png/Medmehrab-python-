@@ -1,0 +1,869 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from 'react-resizable-panels';
+import {
+  Play,
+  Code,
+  Terminal,
+  Download,
+  Save,
+  RefreshCw,
+  Sliders,
+  FileText,
+  Maximize2,
+  Minimize2,
+  Key,
+  Database,
+  MoreVertical,
+  BookOpen,
+} from 'lucide-react';
+import { Button } from './components/ui/button';
+import EditorPane from './components/EditorPane';
+import ChatPane from './components/ChatPane';
+import { ExternalInputPayload } from './components/ChatInputForm';
+import OutputPane from './components/OutputPane';
+import Sidebar from './components/Sidebar';
+import SettingsModal from './components/SettingsModal';
+import SmartTextFetcherModal from './components/SmartTextFetcherModal';
+import ApiKeyModal from './components/ApiKeyModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import ThemeToggle from './components/ThemeToggle';
+import { GeminiSparkleIcon } from './components/GeminiSparkle';
+import { useTheme } from './hooks/useTheme';
+
+import {
+  executePythonCode,
+  fetchAvailableModels,
+  getSavedModelsList,
+  DEFAULT_MODEL_ID,
+  ModelOption,
+  AdvancedSettings,
+  DEFAULT_SETTINGS,
+  resolveActualModelId,
+  getApiKeyStatus,
+  fetchServerKeyStatus,
+  ApiKeyStatus,
+} from './services/geminiService';
+
+export interface ProjectFile {
+  id: string;
+  name: string;
+  content: string;
+}
+
+const DEFAULT_FILES: ProjectFile[] = [
+  {
+    id: '1',
+    name: 'المخطوطة_الأولى.txt',
+    content:
+      'بسم الله الرحمن الرحيم\n\nأهلاً بك في منصة "مداد الرحمن".\nيمكنك هنا كتابة نصوصك أو استخدام المساعد الذكي للاستفسار عن القرآن، الحديث، أو البحث في العلوم الإسلامية المختلفة.\n\nاستخدم نافذة "المداد الذكي" للبدء!',
+  },
+];
+
+export default function App() {
+  const { themeMode, setThemeMode } = useTheme();
+
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>(() => getSavedModelsList());
+  const [isRefreshingModels, setIsRefreshingModels] = useState<boolean>(false);
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    const userPicked = localStorage.getItem('gemini-lab-model-user-picked') === '1';
+    const saved = localStorage.getItem('gemini-lab-selected-model');
+    return userPicked && saved ? resolveActualModelId(saved) : DEFAULT_MODEL_ID;
+  });
+
+  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState<boolean>(false);
+  const [apiKeyStatus, setApiKeyStatus] = useState<ApiKeyStatus>(() => getApiKeyStatus());
+
+  const handleUpdateApiKeyStatus = () => {
+    setApiKeyStatus(getApiKeyStatus());
+  };
+
+  useEffect(() => {
+    fetchServerKeyStatus().then((status) => setApiKeyStatus(status));
+  }, []);
+
+  const handleModelChange = (newModel: string) => {
+    setSelectedModel(newModel);
+    localStorage.setItem('gemini-lab-selected-model', newModel);
+    localStorage.setItem('gemini-lab-model-user-picked', '1');
+  };
+
+  const [files, setFiles] = useState<ProjectFile[]>(() => {
+    const saved = localStorage.getItem('gemini-lab-files');
+    return saved ? JSON.parse(saved) : DEFAULT_FILES;
+  });
+  const [activeFileId, setActiveFileId] = useState<string>(() => {
+    const saved = localStorage.getItem('gemini-lab-active');
+    return saved || '1';
+  });
+
+  const activeFile = files.find((f) => f.id === activeFileId) || files[0];
+
+  const [output, setOutput] = useState<string>('');
+  const [images, setImages] = useState<string[]>([]);
+  const [executionTimeMs, setExecutionTimeMs] = useState<number | null>(null);
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+
+  // Responsive Mobile Tab State & Single-Mount Viewport Detection
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [activeMobileTab, setActiveMobileTab] = useState<'editor' | 'chat' | 'output' | 'files'>('chat');
+  const [focusedPane, setFocusedPane] = useState<'editor' | 'chat' | 'output' | null>(null);
+
+  // Unified Tools & Settings Popover
+  const [isToolsMenuOpen, setIsToolsMenuOpen] = useState<boolean>(false);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isToolsMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setIsToolsMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsToolsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isToolsMenuOpen]);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const [settings, setSettings] = useState<AdvancedSettings>(() => {
+    try {
+      const saved = localStorage.getItem('gemini-lab-settings');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const userCustomized = localStorage.getItem('gemini-lab-settings-user-saved') === '1';
+        return {
+          ...DEFAULT_SETTINGS,
+          ...parsed,
+          maxOutputTokens: userCustomized ? (parsed.maxOutputTokens ?? 0) : 0,
+        };
+      }
+    } catch {}
+    return DEFAULT_SETTINGS;
+  });
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isSmartFetcherOpen, setIsSmartFetcherOpen] = useState<boolean>(false);
+  const [externalChatPrompt, setExternalChatPrompt] = useState<ExternalInputPayload | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem('gemini-lab-settings', JSON.stringify(settings));
+  }, [settings]);
+
+  // Refresh available models silently on startup (24h cache) without overriding user/default model preference
+  useEffect(() => {
+    const loadModels = async () => {
+      setIsRefreshingModels(true);
+      try {
+        const fetched = await fetchAvailableModels();
+        if (fetched && fetched.length > 0) {
+          setAvailableModels(fetched);
+        }
+      } catch (err) {
+        console.error('Error updating models list:', err);
+      } finally {
+        setIsRefreshingModels(false);
+      }
+    };
+
+    loadModels();
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('gemini-lab-files', JSON.stringify(files));
+    localStorage.setItem('gemini-lab-active', activeFileId);
+  }, [files, activeFileId]);
+
+  const updateActiveFileContent = (newContent: string) => {
+    setFiles((prev) => prev.map((f) => (f.id === activeFileId ? { ...f, content: newContent } : f)));
+  };
+
+  const handleCreateProjectFile = (fileName: string, content: string, activate: boolean = true) => {
+    const cleanName = (fileName || `midad_${Date.now()}.py`).trim();
+    const existing = files.find((f) => f.name === cleanName);
+    if (existing) {
+      setFiles((prev) => prev.map((f) => (f.id === existing.id ? { ...f, content } : f)));
+      if (activate) setActiveFileId(existing.id);
+      return;
+    }
+    const newId = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newFile: ProjectFile = {
+      id: newId,
+      name: cleanName,
+      content,
+    };
+    setFiles((prev) => [...prev, newFile]);
+    if (activate) setActiveFileId(newId);
+  };
+
+  const handleAddFile = () => {
+    const newId = Date.now().toString();
+    const newFile: ProjectFile = {
+      id: newId,
+      name: `script_${files.length + 1}.py`,
+      content: '# New script\n',
+    };
+    setFiles([...files, newFile]);
+    setActiveFileId(newId);
+  };
+
+  const handleDeleteFile = (id: string) => {
+    if (files.length <= 1) return;
+    const newFiles = files.filter((f) => f.id !== id);
+    setFiles(newFiles);
+    if (activeFileId === id) {
+      setActiveFileId(newFiles[0].id);
+    }
+  };
+
+  const handleRenameFile = (id: string, newName: string) => {
+    setFiles(files.map((f) => (f.id === id ? { ...f, name: newName } : f)));
+  };
+
+  const handleDuplicateFile = (id: string) => {
+    const fileToDup = files.find((f) => f.id === id);
+    if (!fileToDup) return;
+    const newId = Date.now().toString();
+    const newFile: ProjectFile = {
+      id: newId,
+      name: fileToDup.name.replace(/\.py$/i, '') + '_copy.py',
+      content: fileToDup.content,
+    };
+    setFiles([...files, newFile]);
+    setActiveFileId(newId);
+  };
+
+  const handleDownloadCode = () => {
+    const blob = new Blob([activeFile.content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = activeFile.name;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRunCode = async (codeToRun?: string | React.MouseEvent) => {
+    const code = typeof codeToRun === 'string' ? codeToRun : activeFile.content;
+    if (typeof code !== 'string' || !code.trim() || isRunning) return;
+    setIsRunning(true);
+    setExecutionTimeMs(null);
+    const startedAt = performance.now();
+    if (window.innerWidth < 768) {
+      setActiveMobileTab('output');
+    }
+    let currentOutput = `> جاري التنفيذ (${activeFile.name}) باستخدام ${
+      availableModels.find((m) => m.id === selectedModel)?.name || selectedModel
+    }...\n`;
+    setOutput(currentOutput);
+    setImages([]);
+
+    const feedbackTimeout1 = setTimeout(() => {
+      currentOutput += `\n> (الرجاء الانتظار، جاري معالجة الكود...)`;
+      setOutput(currentOutput);
+    }, 10000);
+
+    const feedbackTimeout2 = setTimeout(() => {
+      currentOutput += `\n> (ما زلنا ننتظر النتيجة، يبدو أن التنفيذ يستغرق وقتاً أطول من المعتاد...)`;
+      setOutput(currentOutput);
+    }, 25000);
+
+    try {
+      const timeoutMs = (settings.executionTimeoutSeconds || 45) * 1000;
+      const result = await executePythonCode(code, selectedModel, timeoutMs);
+      setExecutionTimeMs(Math.round(performance.now() - startedAt));
+      let newOutput = result.text;
+      if (result.codeExecutionResult) {
+        newOutput += '\n\n' + result.codeExecutionResult;
+      }
+      setOutput(newOutput);
+      if (result.images) {
+        setImages(result.images);
+      }
+    } catch (err: any) {
+      setExecutionTimeMs(Math.round(performance.now() - startedAt));
+      const errorMessage = err.message || JSON.stringify(err);
+      const stack = err.stack
+        ? `\n\n**تفاصيل الخطأ (Stack Trace):**\n\`\`\`text\n${err.stack}\n\`\`\``
+        : '';
+      setOutput(`**خطأ في التنفيذ:**\n\n${errorMessage}${stack}`);
+    } finally {
+      clearTimeout(feedbackTimeout1);
+      clearTimeout(feedbackTimeout2);
+      setIsRunning(false);
+    }
+  };
+
+  const handleExportResults = () => {
+    if (!output && images.length === 0) return;
+    let exportContent = `# نتائج تنفيذ ${activeFile.name}\n\n`;
+    exportContent += output;
+
+    const blob = new Blob([exportContent], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `results_${activeFile.name.replace('.py', '')}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleEnterContemplativeMode = () => {
+    if (focusedPane === 'chat') {
+      setFocusedPane(null);
+    } else {
+      setFocusedPane('chat');
+      setActiveMobileTab('chat');
+    }
+  };
+
+  return (
+    <div
+      className="flex flex-col h-screen w-full bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans overflow-hidden transition-colors duration-300 relative"
+      dir="rtl"
+    >
+      <div
+        className="fixed inset-0 bg-arabesque-pattern pointer-events-none opacity-55 dark:opacity-40"
+        aria-hidden="true"
+      />
+
+      {/* Calm, Unified Top Bar (No Scroll Arrows, Tightly Grouped Controls) */}
+      {!focusedPane && (
+        <header className="h-[52px] border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-4 shrink-0 select-none z-30 relative">
+          {/* Zone 1: Brand Title */}
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
+            <div className="w-8 h-8 bg-gradient-to-br from-amber-500 to-amber-700 rounded-xl flex items-center justify-center text-white shadow-xs border border-amber-400/30 shrink-0">
+              <GeminiSparkleIcon size={17} variant="gold" />
+            </div>
+            <h1 className="text-sm sm:text-[16px] font-bold tracking-tight whitespace-nowrap text-slate-900 dark:text-amber-100 font-serif truncate">
+              مكتبة مداد الرحمن
+            </h1>
+          </div>
+
+          {/* Zone 2: Model Selector & Contemplative Mode Toggle */}
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-center max-w-md">
+            <select
+              value={selectedModel}
+              onChange={(e) => handleModelChange(e.target.value)}
+              className="h-8 text-[11px] sm:text-xs px-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-amber-100 outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 font-semibold cursor-pointer w-full max-w-[165px] sm:max-w-[240px] truncate transition-all"
+              dir="ltr"
+              title="اختيار نموذج الذكاء الاصطناعي"
+            >
+              {availableModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleEnterContemplativeMode}
+              className="hidden sm:flex h-8 items-center gap-1.5 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-200 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
+              title="فتح بيئة التدبر الهادئة الخالية من المشتتات"
+            >
+              <BookOpen size={13} className="text-amber-600 dark:text-amber-400" />
+              <span>بيئة التدبر</span>
+            </button>
+          </div>
+
+          {/* Zone 3: Essential Actions & Unified Tools Menu */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              onClick={handleRunCode}
+              className="h-8 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl flex items-center gap-1.5 px-2.5 sm:px-3 text-[11px] font-bold border-0 shadow-xs whitespace-nowrap transition-all"
+              disabled={isRunning}
+              title="تشغيل المخطوطة الحالية"
+            >
+              <Play size={12} className="rotate-180 fill-white shrink-0" />
+              <span>{isRunning ? 'جاري...' : 'تشغيل'}</span>
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => setIsApiKeyModalOpen(true)}
+              className={`h-8 flex items-center gap-1 px-2 sm:px-2.5 rounded-xl border text-[11px] font-bold transition-colors shrink-0 ${
+                apiKeyStatus.source === 'custom'
+                  ? 'bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                  : apiKeyStatus.source === 'env'
+                  ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+              }`}
+              title="إدارة مفتاح Google Gemini API"
+            >
+              <Key size={13} />
+              <span className="hidden md:inline">المفتاح</span>
+            </button>
+
+            {/* Unified Tools & Settings Popover */}
+            <div className="relative" ref={toolsMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsToolsMenuOpen((prev) => !prev)}
+                className={`h-8 w-8 flex items-center justify-center rounded-xl border transition-colors ${
+                  isToolsMenuOpen
+                    ? 'bg-amber-50 dark:bg-slate-800 border-amber-400 text-amber-700 dark:text-amber-300'
+                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+                title="الأدوات والإعدادات والمظهر"
+                aria-expanded={isToolsMenuOpen}
+              >
+                <MoreVertical size={15} />
+              </button>
+
+              {isToolsMenuOpen && (
+                <div className="absolute left-0 top-10 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 space-y-1 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  {/* Theme Row */}
+                  <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 space-y-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
+                      مظهر المنصة
+                    </span>
+                    <ThemeToggle
+                      themeMode={themeMode}
+                      onThemeChange={setThemeMode}
+                      showLabels
+                      className="w-full justify-between"
+                    />
+                  </div>
+
+                  <div className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      handleEnterContemplativeMode();
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-slate-800 transition-colors text-right sm:hidden"
+                  >
+                    <BookOpen size={14} className="text-amber-600 dark:text-amber-400" />
+                    <span>بيئة التدبر الهادئة</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      setIsSmartFetcherOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-right"
+                  >
+                    <Database size={14} className="text-amber-600 dark:text-amber-400" />
+                    <span>جلب السور والأحاديث (APIs)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      handleDownloadCode();
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-right"
+                  >
+                    <Download size={14} className="text-amber-600 dark:text-amber-400" />
+                    <span>حفظ المخطوطة الحالية</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setIsRefreshingModels(true);
+                      try {
+                        const fetched = await fetchAvailableModels(true);
+                        if (fetched && fetched.length > 0) setAvailableModels(fetched);
+                      } finally {
+                        setIsRefreshingModels(false);
+                        setIsToolsMenuOpen(false);
+                      }
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-right"
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={`text-amber-600 dark:text-amber-400 ${
+                        isRefreshingModels ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>تحديث قائمة النماذج الآن</span>
+                  </button>
+
+                  <PWAInstallButton variant="menu" />
+
+                  <div className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      setIsSettingsOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-slate-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-slate-800 transition-colors text-right"
+                  >
+                    <Sliders size={14} className="text-amber-600 dark:text-amber-400" />
+                    <span>الإعدادات المتقدمة</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Clean Mobile Tab Switcher (4 single-line tabs, zero redundant run button) */}
+      {!focusedPane && (
+        <div
+          className="flex md:hidden bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm border-b border-slate-200/80 dark:border-slate-800 px-2 py-1.5 items-center shrink-0 text-[11px] font-bold gap-1 z-10 relative"
+          dir="rtl"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveMobileTab('chat')}
+            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+              activeMobileTab === 'chat'
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <GeminiSparkleIcon size={13} variant={activeMobileTab === 'chat' ? 'gold' : 'gemini'} />
+            <span>المداد</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMobileTab('editor')}
+            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+              activeMobileTab === 'editor'
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Code size={13} />
+            <span>المخطوطة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMobileTab('output')}
+            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+              activeMobileTab === 'output'
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Terminal size={13} />
+            <span>النتائج</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMobileTab('files')}
+            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+              activeMobileTab === 'files'
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <FileText size={13} />
+            <span>المكتبة</span>
+          </button>
+        </div>
+      )}
+
+      {/* Main Workspace */}
+      <main className="flex-1 flex overflow-hidden relative z-10">
+        {isDesktop ? (
+          <div className="flex flex-1 w-full h-full overflow-hidden relative">
+            {!focusedPane && (
+              <Sidebar
+                files={files}
+                activeFileId={activeFileId}
+                onFileSelect={setActiveFileId}
+                onFileAdd={handleAddFile}
+                onFileDelete={handleDeleteFile}
+                onFileRename={handleRenameFile}
+                onFileDuplicate={handleDuplicateFile}
+              />
+            )}
+            <div className="flex-1 overflow-hidden h-full relative">
+              <PanelGroup orientation="horizontal" className="h-full w-full">
+                {/* Editor & Chat Panel Group */}
+                {focusedPane !== 'output' && (
+                  <Panel defaultSize={65} minSize={30}>
+                    <PanelGroup
+                      orientation="vertical"
+                      className="h-full w-full border-r border-slate-200/80 dark:border-slate-800"
+                    >
+                      {/* Editor Area */}
+                      {focusedPane !== 'chat' && (
+                        <Panel defaultSize={54} minSize={20}>
+                          <div className="h-full flex flex-col bg-slate-900 dark:bg-slate-950 relative">
+                            <div className="flex-1 w-full h-full relative z-10" dir="ltr">
+                              <EditorPane
+                                code={activeFile.content}
+                                onChange={(val) => updateActiveFileContent(val || '')}
+                                fileName={activeFile.name}
+                                isFocused={focusedPane === 'editor'}
+                                onToggleFocus={() =>
+                                  setFocusedPane(focusedPane === 'editor' ? null : 'editor')
+                                }
+                              />
+                            </div>
+                          </div>
+                        </Panel>
+                      )}
+
+                      {!focusedPane && <ResizeHandleHorizontal />}
+
+                      {/* Chat Area (Single clean header owned by ChatPane) */}
+                      {focusedPane !== 'editor' && (
+                        <Panel defaultSize={46} minSize={20}>
+                          <div className="h-full flex flex-col bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm relative">
+                            <ChatPane
+                              currentCode={activeFile.content}
+                              selectedModel={selectedModel}
+                              projectFiles={files}
+                              onUpdateCode={updateActiveFileContent}
+                              onCreateFile={handleCreateProjectFile}
+                              onRunCode={handleRunCode}
+                              output={output}
+                              images={images}
+                              settings={settings}
+                              onOpenSmartFetcher={() => setIsSmartFetcherOpen(true)}
+                              isFocused={focusedPane === 'chat'}
+                              onToggleFocus={() =>
+                                setFocusedPane(focusedPane === 'chat' ? null : 'chat')
+                              }
+                              onSetFocusMode={(focused) => setFocusedPane(focused ? 'chat' : null)}
+                              onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+                              externalPromptRequest={externalChatPrompt}
+                            />
+                          </div>
+                        </Panel>
+                      )}
+                    </PanelGroup>
+                  </Panel>
+                )}
+
+                {!focusedPane && <ResizeHandleVertical />}
+
+                {/* Output Panel */}
+                {focusedPane !== 'editor' && focusedPane !== 'chat' && (
+                  <Panel defaultSize={35} minSize={20}>
+                    <div className="h-full flex flex-col bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
+                      <div className="h-10 px-3 border-b border-slate-200/80 dark:border-slate-800 font-bold text-[12px] flex items-center justify-between text-slate-800 dark:text-amber-100 bg-slate-50/90 dark:bg-slate-900/90 shrink-0">
+                        <div className="flex items-center gap-2">
+                          <Terminal size={14} className="text-amber-600 dark:text-amber-400" />
+                          <span>النتائج</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {(output || images.length > 0) && (
+                            <button
+                              type="button"
+                              onClick={handleExportResults}
+                              className="p-1 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-md text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 transition-colors"
+                              title="تصدير النتائج"
+                            >
+                              <Save size={14} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFocusedPane(focusedPane === 'output' ? null : 'output')
+                            }
+                            className="p-1 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-md text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 transition-colors"
+                            title={focusedPane === 'output' ? 'خروج من وضع التركيز' : 'تكبير النافذة'}
+                          >
+                            {focusedPane === 'output' ? (
+                              <Minimize2 size={14} />
+                            ) : (
+                              <Maximize2 size={14} />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex-1 overflow-hidden">
+                        <OutputPane
+                          output={output}
+                          images={images}
+                          executionTimeMs={executionTimeMs}
+                          currentCode={activeFile.content}
+                          onApplyFix={(fixedCode) => updateActiveFileContent(fixedCode)}
+                          selectedModel={selectedModel}
+                        />
+                      </div>
+                    </div>
+                  </Panel>
+                )}
+              </PanelGroup>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-1 w-full h-full overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm relative">
+            {activeMobileTab === 'editor' && (
+              <div className="w-full h-full flex flex-col bg-slate-900 dark:bg-slate-950 z-10 relative">
+                <div className="flex-1 w-full h-full relative" dir="ltr">
+                  <EditorPane
+                    code={activeFile.content}
+                    onChange={(val) => updateActiveFileContent(val || '')}
+                    fileName={activeFile.name}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeMobileTab === 'chat' && (
+              <div className="w-full h-full flex flex-col bg-transparent z-10 relative">
+                <ChatPane
+                  currentCode={activeFile.content}
+                  selectedModel={selectedModel}
+                  projectFiles={files}
+                  onUpdateCode={updateActiveFileContent}
+                  onCreateFile={handleCreateProjectFile}
+                  onRunCode={handleRunCode}
+                  output={output}
+                  images={images}
+                  settings={settings}
+                  onOpenSmartFetcher={() => setIsSmartFetcherOpen(true)}
+                  isFocused={focusedPane === 'chat'}
+                  onToggleFocus={() => setFocusedPane(focusedPane === 'chat' ? null : 'chat')}
+                  onSetFocusMode={(focused) => setFocusedPane(focused ? 'chat' : null)}
+                  onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+                  externalPromptRequest={externalChatPrompt}
+                />
+              </div>
+            )}
+
+            {activeMobileTab === 'output' && (
+              <div className="w-full h-full flex flex-col bg-transparent z-10 relative">
+                <div className="h-10 px-3 border-b border-slate-200/80 dark:border-slate-800 font-bold text-xs flex items-center justify-between text-slate-800 dark:text-amber-100 bg-slate-50/90 dark:bg-slate-900/90 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <Terminal size={14} className="text-amber-600 dark:text-amber-400" />
+                    <span>النتائج</span>
+                  </div>
+                  {(output || images.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={handleExportResults}
+                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 rounded-md transition-colors"
+                      title="تصدير النتائج"
+                    >
+                      <Save size={14} />
+                    </button>
+                  )}
+                </div>
+                <div className="flex-1 overflow-hidden">
+                  <OutputPane
+                    output={output}
+                    images={images}
+                    executionTimeMs={executionTimeMs}
+                    currentCode={activeFile.content}
+                    onApplyFix={(fixedCode) => updateActiveFileContent(fixedCode)}
+                    selectedModel={selectedModel}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeMobileTab === 'files' && (
+              <div className="w-full h-full flex flex-col bg-slate-50 dark:bg-slate-900">
+                <Sidebar
+                  files={files}
+                  activeFileId={activeFileId}
+                  onFileSelect={(id) => {
+                    setActiveFileId(id);
+                    setActiveMobileTab('editor');
+                  }}
+                  onFileAdd={handleAddFile}
+                  onFileDelete={handleDeleteFile}
+                  onFileRename={handleRenameFile}
+                  onFileDuplicate={handleDuplicateFile}
+                  className="w-full h-full bg-white dark:bg-slate-900 flex flex-col flex-1"
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Settings Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => {
+          setIsSettingsOpen(false);
+          handleUpdateApiKeyStatus();
+        }}
+        settings={settings}
+        onSaveSettings={(newSettings) => {
+          localStorage.setItem('gemini-lab-settings-user-saved', '1');
+          setSettings(newSettings);
+        }}
+        selectedModel={selectedModel}
+        themeMode={themeMode}
+        onThemeChange={setThemeMode}
+      />
+
+      {/* API Key Modal */}
+      <ApiKeyModal
+        isOpen={isApiKeyModalOpen}
+        onClose={() => setIsApiKeyModalOpen(false)}
+        onKeyChanged={handleUpdateApiKeyStatus}
+        selectedModel={selectedModel}
+      />
+
+      {/* Smart Text & API Fetcher Modal */}
+      <SmartTextFetcherModal
+        isOpen={isSmartFetcherOpen}
+        onClose={() => setIsSmartFetcherOpen(false)}
+        onInsertCodeToEditor={(code) => {
+          updateActiveFileContent(code);
+          setActiveMobileTab('editor');
+        }}
+        onInsertTextToEditor={(text) => {
+          updateActiveFileContent(text);
+          setActiveMobileTab('editor');
+        }}
+        onSendToChat={(promptText) => {
+          setExternalChatPrompt({ text: promptText, id: Date.now() });
+          setActiveMobileTab('chat');
+          if (focusedPane && focusedPane !== 'chat') {
+            setFocusedPane('chat');
+          }
+        }}
+      />
+
+      {/* Offline Status Indicator */}
+      <OfflineIndicator />
+    </div>
+  );
+}
+
+function ResizeHandleVertical() {
+  return (
+    <PanelResizeHandle className="w-1 bg-slate-200/70 dark:bg-slate-800/80 hover:bg-amber-400 dark:hover:bg-amber-600 transition-colors cursor-col-resize flex flex-col justify-center items-center group">
+      <div className="h-8 w-px bg-slate-400/60 dark:bg-slate-600 rounded-full group-hover:bg-white" />
+    </PanelResizeHandle>
+  );
+}
+
+function ResizeHandleHorizontal() {
+  return (
+    <PanelResizeHandle className="h-1 bg-slate-200/70 dark:bg-slate-800/80 hover:bg-amber-400 dark:hover:bg-amber-600 transition-colors cursor-row-resize flex flex-row justify-center items-center group">
+      <div className="w-8 h-px bg-slate-400/60 dark:bg-slate-600 rounded-full group-hover:bg-white" />
+    </PanelResizeHandle>
+  );
+}

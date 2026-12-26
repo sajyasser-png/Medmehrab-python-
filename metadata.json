@@ -1,0 +1,8 @@
+{
+  "name": "Remix Gemini Python Lab",
+  "description": "A smart Python laboratory powered by Gemini\u0027s native Code Execution, with an integrated editor, chat, and visualization output pane.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
