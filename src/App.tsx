@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from 'react-resizable-panels';
 import {
   Play,
@@ -22,14 +22,15 @@ import ChatPane from './components/ChatPane';
 import { ExternalInputPayload } from './components/ChatInputForm';
 import OutputPane from './components/OutputPane';
 import Sidebar from './components/Sidebar';
-import SettingsModal from './components/SettingsModal';
-import SmartTextFetcherModal from './components/SmartTextFetcherModal';
-import ApiKeyModal from './components/ApiKeyModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import ThemeToggle from './components/ThemeToggle';
 import { GeminiSparkleIcon } from './components/GeminiSparkle';
 import { useTheme } from './hooks/useTheme';
+
+const SettingsModal = lazy(() => import('./components/SettingsModal'));
+const SmartTextFetcherModal = lazy(() => import('./components/SmartTextFetcherModal'));
+const ApiKeyModal = lazy(() => import('./components/ApiKeyModal'));
 
 import {
   executePythonCode,
@@ -183,69 +184,125 @@ export default function App() {
     loadModels();
   }, []);
 
+  const filesSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestAppStateRef = useRef({
+    activeFileId,
+    activeFile,
+    files,
+    selectedModel,
+    availableModels,
+    settings,
+    isRunning,
+  });
+  latestAppStateRef.current = {
+    activeFileId,
+    activeFile,
+    files,
+    selectedModel,
+    availableModels,
+    settings,
+    isRunning,
+  };
+
   useEffect(() => {
-    localStorage.setItem('gemini-lab-files', JSON.stringify(files));
-    localStorage.setItem('gemini-lab-active', activeFileId);
+    if (filesSaveTimerRef.current) clearTimeout(filesSaveTimerRef.current);
+    filesSaveTimerRef.current = setTimeout(() => {
+      try {
+        localStorage.setItem('gemini-lab-files', JSON.stringify(files));
+        localStorage.setItem('gemini-lab-active', activeFileId);
+      } catch {}
+    }, 350);
+    return () => {
+      if (filesSaveTimerRef.current) clearTimeout(filesSaveTimerRef.current);
+    };
   }, [files, activeFileId]);
 
-  const updateActiveFileContent = (newContent: string) => {
-    setFiles((prev) => prev.map((f) => (f.id === activeFileId ? { ...f, content: newContent } : f)));
-  };
+  const updateActiveFileContent = useCallback((newContent: string) => {
+    const id = latestAppStateRef.current.activeFileId;
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, content: newContent } : f)));
+  }, []);
 
-  const handleCreateProjectFile = (fileName: string, content: string, activate: boolean = true) => {
-    const cleanName = (fileName || `midad_${Date.now()}.py`).trim();
-    const existing = files.find((f) => f.name === cleanName);
-    if (existing) {
-      setFiles((prev) => prev.map((f) => (f.id === existing.id ? { ...f, content } : f)));
-      if (activate) setActiveFileId(existing.id);
-      return;
-    }
-    const newId = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const newFile: ProjectFile = {
-      id: newId,
-      name: cleanName,
-      content,
-    };
-    setFiles((prev) => [...prev, newFile]);
-    if (activate) setActiveFileId(newId);
-  };
+  const handleEditorChange = useCallback(
+    (val: string | undefined) => updateActiveFileContent(val || ''),
+    [updateActiveFileContent]
+  );
 
-  const handleAddFile = () => {
+  const handleCreateProjectFile = useCallback(
+    (fileName: string, content: string, activate: boolean = true) => {
+      const cleanName = (fileName || `midad_${Date.now()}.py`).trim();
+      setFiles((prev) => {
+        const existing = prev.find((f) => f.name === cleanName);
+        if (existing) {
+          if (activate) setActiveFileId(existing.id);
+          return prev.map((f) => (f.id === existing.id ? { ...f, content } : f));
+        }
+        const newId = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        if (activate) setActiveFileId(newId);
+        return [...prev, { id: newId, name: cleanName, content }];
+      });
+    },
+    []
+  );
+
+  const handleAddFile = useCallback(() => {
     const newId = Date.now().toString();
-    const newFile: ProjectFile = {
-      id: newId,
-      name: `script_${files.length + 1}.py`,
-      content: '# New script\n',
-    };
-    setFiles([...files, newFile]);
+    setFiles((prev) => [
+      ...prev,
+      {
+        id: newId,
+        name: `script_${prev.length + 1}.py`,
+        content: '# New script\n',
+      },
+    ]);
     setActiveFileId(newId);
-  };
+  }, []);
 
-  const handleDeleteFile = (id: string) => {
-    if (files.length <= 1) return;
-    const newFiles = files.filter((f) => f.id !== id);
-    setFiles(newFiles);
-    if (activeFileId === id) {
-      setActiveFileId(newFiles[0].id);
-    }
-  };
+  const handleDeleteFile = useCallback((id: string) => {
+    setFiles((prev) => {
+      if (prev.length <= 1) return prev;
+      const newFiles = prev.filter((f) => f.id !== id);
+      if (latestAppStateRef.current.activeFileId === id) {
+        setActiveFileId(newFiles[0].id);
+      }
+      return newFiles;
+    });
+  }, []);
 
-  const handleRenameFile = (id: string, newName: string) => {
-    setFiles(files.map((f) => (f.id === id ? { ...f, name: newName } : f)));
-  };
+  const handleRenameFile = useCallback((id: string, newName: string) => {
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, name: newName } : f)));
+  }, []);
 
-  const handleDuplicateFile = (id: string) => {
-    const fileToDup = files.find((f) => f.id === id);
-    if (!fileToDup) return;
-    const newId = Date.now().toString();
-    const newFile: ProjectFile = {
-      id: newId,
-      name: fileToDup.name.replace(/\.py$/i, '') + '_copy.py',
-      content: fileToDup.content,
-    };
-    setFiles([...files, newFile]);
-    setActiveFileId(newId);
-  };
+  const handleDuplicateFile = useCallback((id: string) => {
+    setFiles((prev) => {
+      const fileToDup = prev.find((f) => f.id === id);
+      if (!fileToDup) return prev;
+      const newId = Date.now().toString();
+      setActiveFileId(newId);
+      return [
+        ...prev,
+        {
+          id: newId,
+          name: fileToDup.name.replace(/\.py$/i, '') + '_copy.py',
+          content: fileToDup.content,
+        },
+      ];
+    });
+  }, []);
+
+  const handleOpenSmartFetcher = useCallback(() => setIsSmartFetcherOpen(true), []);
+  const handleOpenApiKeyModal = useCallback(() => setIsApiKeyModalOpen(true), []);
+  const handleToggleChatFocus = useCallback(
+    () => setFocusedPane((prev) => (prev === 'chat' ? null : 'chat')),
+    []
+  );
+  const handleToggleEditorFocus = useCallback(
+    () => setFocusedPane((prev) => (prev === 'editor' ? null : 'editor')),
+    []
+  );
+  const handleSetChatFocusMode = useCallback(
+    (focused: boolean) => setFocusedPane(focused ? 'chat' : null),
+    []
+  );
 
   const handleDownloadCode = () => {
     const blob = new Blob([activeFile.content], { type: 'text/plain' });
@@ -257,17 +314,18 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleRunCode = async (codeToRun?: string | React.MouseEvent) => {
-    const code = typeof codeToRun === 'string' ? codeToRun : activeFile.content;
-    if (typeof code !== 'string' || !code.trim() || isRunning) return;
+  const handleRunCode = useCallback(async (codeToRun?: string | React.MouseEvent) => {
+    const state = latestAppStateRef.current;
+    const code = typeof codeToRun === 'string' ? codeToRun : state.activeFile.content;
+    if (typeof code !== 'string' || !code.trim() || state.isRunning) return;
     setIsRunning(true);
     setExecutionTimeMs(null);
     const startedAt = performance.now();
     if (window.innerWidth < 768) {
       setActiveMobileTab('output');
     }
-    let currentOutput = `> جاري التنفيذ (${activeFile.name}) باستخدام ${
-      availableModels.find((m) => m.id === selectedModel)?.name || selectedModel
+    let currentOutput = `> جاري التنفيذ (${state.activeFile.name}) باستخدام ${
+      state.availableModels.find((m) => m.id === state.selectedModel)?.name || state.selectedModel
     }...\n`;
     setOutput(currentOutput);
     setImages([]);
@@ -283,8 +341,8 @@ export default function App() {
     }, 25000);
 
     try {
-      const timeoutMs = (settings.executionTimeoutSeconds || 45) * 1000;
-      const result = await executePythonCode(code, selectedModel, timeoutMs);
+      const timeoutMs = (state.settings.executionTimeoutSeconds || 45) * 1000;
+      const result = await executePythonCode(code, state.selectedModel, timeoutMs);
       setExecutionTimeMs(Math.round(performance.now() - startedAt));
       let newOutput = result.text;
       if (result.codeExecutionResult) {
@@ -306,7 +364,7 @@ export default function App() {
       clearTimeout(feedbackTimeout2);
       setIsRunning(false);
     }
-  };
+  }, []);
 
   const handleExportResults = () => {
     if (!output && images.length === 0) return;
@@ -346,9 +404,13 @@ export default function App() {
         <header className="h-[52px] border-b border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-4 shrink-0 select-none z-30 relative">
           {/* Zone 1: Brand Title */}
           <div className="flex items-center gap-2 shrink-0 min-w-0">
-            <div className="w-8 h-8 bg-gradient-to-br from-amber-500 to-amber-700 rounded-xl flex items-center justify-center text-white shadow-xs border border-amber-400/30 shrink-0">
-              <GeminiSparkleIcon size={17} variant="gold" />
-            </div>
+            <img
+              src="/pwa-192x192.png?v=3"
+              alt="مكتبة مداد الرحمن"
+              width={32}
+              height={32}
+              className="w-8 h-8 rounded-xl object-cover shadow-xs border border-amber-500/35 shrink-0 bg-[#111c30]"
+            />
             <h1 className="text-sm sm:text-[16px] font-bold tracking-tight whitespace-nowrap text-slate-900 dark:text-amber-100 font-serif truncate">
               مكتبة مداد الرحمن
             </h1>
@@ -532,7 +594,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveMobileTab('chat')}
-            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+            className={`flex-1 h-9 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
               activeMobileTab === 'chat'
                 ? 'bg-amber-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -545,7 +607,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveMobileTab('editor')}
-            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+            className={`flex-1 h-9 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
               activeMobileTab === 'editor'
                 ? 'bg-amber-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -558,7 +620,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveMobileTab('output')}
-            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+            className={`flex-1 h-9 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
               activeMobileTab === 'output'
                 ? 'bg-amber-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -571,7 +633,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveMobileTab('files')}
-            className={`flex-1 h-8 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+            className={`flex-1 h-9 flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
               activeMobileTab === 'files'
                 ? 'bg-amber-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -614,12 +676,10 @@ export default function App() {
                             <div className="flex-1 w-full h-full relative z-10" dir="ltr">
                               <EditorPane
                                 code={activeFile.content}
-                                onChange={(val) => updateActiveFileContent(val || '')}
+                                onChange={handleEditorChange}
                                 fileName={activeFile.name}
                                 isFocused={focusedPane === 'editor'}
-                                onToggleFocus={() =>
-                                  setFocusedPane(focusedPane === 'editor' ? null : 'editor')
-                                }
+                                onToggleFocus={handleToggleEditorFocus}
                               />
                             </div>
                           </div>
@@ -642,13 +702,11 @@ export default function App() {
                               output={output}
                               images={images}
                               settings={settings}
-                              onOpenSmartFetcher={() => setIsSmartFetcherOpen(true)}
+                              onOpenSmartFetcher={handleOpenSmartFetcher}
                               isFocused={focusedPane === 'chat'}
-                              onToggleFocus={() =>
-                                setFocusedPane(focusedPane === 'chat' ? null : 'chat')
-                              }
-                              onSetFocusMode={(focused) => setFocusedPane(focused ? 'chat' : null)}
-                              onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+                              onToggleFocus={handleToggleChatFocus}
+                              onSetFocusMode={handleSetChatFocusMode}
+                              onOpenApiKeyModal={handleOpenApiKeyModal}
                               externalPromptRequest={externalChatPrompt}
                             />
                           </div>
@@ -702,7 +760,7 @@ export default function App() {
                           images={images}
                           executionTimeMs={executionTimeMs}
                           currentCode={activeFile.content}
-                          onApplyFix={(fixedCode) => updateActiveFileContent(fixedCode)}
+                          onApplyFix={updateActiveFileContent}
                           selectedModel={selectedModel}
                         />
                       </div>
@@ -719,7 +777,7 @@ export default function App() {
                 <div className="flex-1 w-full h-full relative" dir="ltr">
                   <EditorPane
                     code={activeFile.content}
-                    onChange={(val) => updateActiveFileContent(val || '')}
+                    onChange={handleEditorChange}
                     fileName={activeFile.name}
                   />
                 </div>
@@ -738,11 +796,11 @@ export default function App() {
                   output={output}
                   images={images}
                   settings={settings}
-                  onOpenSmartFetcher={() => setIsSmartFetcherOpen(true)}
+                  onOpenSmartFetcher={handleOpenSmartFetcher}
                   isFocused={focusedPane === 'chat'}
-                  onToggleFocus={() => setFocusedPane(focusedPane === 'chat' ? null : 'chat')}
-                  onSetFocusMode={(focused) => setFocusedPane(focused ? 'chat' : null)}
-                  onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+                  onToggleFocus={handleToggleChatFocus}
+                  onSetFocusMode={handleSetChatFocusMode}
+                  onOpenApiKeyModal={handleOpenApiKeyModal}
                   externalPromptRequest={externalChatPrompt}
                 />
               </div>
@@ -772,7 +830,7 @@ export default function App() {
                     images={images}
                     executionTimeMs={executionTimeMs}
                     currentCode={activeFile.content}
-                    onApplyFix={(fixedCode) => updateActiveFileContent(fixedCode)}
+                    onApplyFix={updateActiveFileContent}
                     selectedModel={selectedModel}
                   />
                 </div>
@@ -800,51 +858,57 @@ export default function App() {
         )}
       </main>
 
-      {/* Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => {
-          setIsSettingsOpen(false);
-          handleUpdateApiKeyStatus();
-        }}
-        settings={settings}
-        onSaveSettings={(newSettings) => {
-          localStorage.setItem('gemini-lab-settings-user-saved', '1');
-          setSettings(newSettings);
-        }}
-        selectedModel={selectedModel}
-        themeMode={themeMode}
-        onThemeChange={setThemeMode}
-      />
+      {/* Lazy-Loaded Modals */}
+      <Suspense fallback={null}>
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => {
+              setIsSettingsOpen(false);
+              handleUpdateApiKeyStatus();
+            }}
+            settings={settings}
+            onSaveSettings={(newSettings) => {
+              localStorage.setItem('gemini-lab-settings-user-saved', '1');
+              setSettings(newSettings);
+            }}
+            selectedModel={selectedModel}
+            themeMode={themeMode}
+            onThemeChange={setThemeMode}
+          />
+        )}
 
-      {/* API Key Modal */}
-      <ApiKeyModal
-        isOpen={isApiKeyModalOpen}
-        onClose={() => setIsApiKeyModalOpen(false)}
-        onKeyChanged={handleUpdateApiKeyStatus}
-        selectedModel={selectedModel}
-      />
+        {isApiKeyModalOpen && (
+          <ApiKeyModal
+            isOpen={isApiKeyModalOpen}
+            onClose={() => setIsApiKeyModalOpen(false)}
+            onKeyChanged={handleUpdateApiKeyStatus}
+            selectedModel={selectedModel}
+          />
+        )}
 
-      {/* Smart Text & API Fetcher Modal */}
-      <SmartTextFetcherModal
-        isOpen={isSmartFetcherOpen}
-        onClose={() => setIsSmartFetcherOpen(false)}
-        onInsertCodeToEditor={(code) => {
-          updateActiveFileContent(code);
-          setActiveMobileTab('editor');
-        }}
-        onInsertTextToEditor={(text) => {
-          updateActiveFileContent(text);
-          setActiveMobileTab('editor');
-        }}
-        onSendToChat={(promptText) => {
-          setExternalChatPrompt({ text: promptText, id: Date.now() });
-          setActiveMobileTab('chat');
-          if (focusedPane && focusedPane !== 'chat') {
-            setFocusedPane('chat');
-          }
-        }}
-      />
+        {isSmartFetcherOpen && (
+          <SmartTextFetcherModal
+            isOpen={isSmartFetcherOpen}
+            onClose={() => setIsSmartFetcherOpen(false)}
+            onInsertCodeToEditor={(code) => {
+              updateActiveFileContent(code);
+              setActiveMobileTab('editor');
+            }}
+            onInsertTextToEditor={(text) => {
+              updateActiveFileContent(text);
+              setActiveMobileTab('editor');
+            }}
+            onSendToChat={(promptText) => {
+              setExternalChatPrompt({ text: promptText, id: Date.now() });
+              setActiveMobileTab('chat');
+              if (focusedPane && focusedPane !== 'chat') {
+                setFocusedPane('chat');
+              }
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* Offline Status Indicator */}
       <OfflineIndicator />

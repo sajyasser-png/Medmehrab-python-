@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import { rehypeFixDomProps } from '../lib/rehypeFixDomProps';
@@ -19,8 +19,14 @@ import {
   Wrench,
   Lightbulb,
 } from 'lucide-react';
-import { explainAndFixCodeError, DebugAnalysisResult } from '../services/geminiService';
+import { explainAndFixCodeError, DebugAnalysisResult, DEFAULT_MODEL_ID } from '../services/geminiService';
 import { MarkdownCodeBlock } from './MarkdownCodeBlock';
+
+const OUTPUT_REHYPE_PLUGINS = [rehypeRaw, rehypeFixDomProps];
+const OUTPUT_MARKDOWN_COMPONENTS = {
+  code: MarkdownCodeBlock,
+  pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+};
 
 interface OutputPaneProps {
   output: string;
@@ -31,13 +37,13 @@ interface OutputPaneProps {
   selectedModel?: string;
 }
 
-export default function OutputPane({
+function OutputPane({
   output,
   images = [],
   executionTimeMs,
   currentCode = '',
   onApplyFix,
-  selectedModel = 'gemini-4-hydrogen',
+  selectedModel = DEFAULT_MODEL_ID,
 }: OutputPaneProps) {
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'console' | 'images' | 'debug'>('all');
@@ -391,11 +397,8 @@ export default function OutputPane({
             </div>
             <div className="markdown-body prose prose-slate dark:prose-invert prose-sm max-w-none text-right font-sans leading-relaxed" dir="rtl">
               <ReactMarkdown
-                rehypePlugins={[rehypeRaw, rehypeFixDomProps]}
-                components={{
-                  code: MarkdownCodeBlock,
-                  pre: ({ children }) => <>{children}</>,
-                }}
+                rehypePlugins={OUTPUT_REHYPE_PLUGINS}
+                components={OUTPUT_MARKDOWN_COMPONENTS}
               >
                 {output}
               </ReactMarkdown>
@@ -499,3 +502,5 @@ export default function OutputPane({
     </div>
   );
 }
+
+export default React.memo(OutputPane);

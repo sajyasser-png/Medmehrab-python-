@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { Copy, Check, Trash2, FileCode, Maximize2, Minimize2 } from 'lucide-react';
 import { CODE_SNIPPETS } from '../data/codeSnippets';
@@ -11,7 +11,7 @@ interface EditorPaneProps {
   onToggleFocus?: () => void;
 }
 
-export default function EditorPane({
+function EditorPane({
   code,
   onChange,
   fileName = 'script.py',
@@ -22,7 +22,16 @@ export default function EditorPane({
   const [selectedSnippetId, setSelectedSnippetId] = useState<string>('');
   const [confirmClear, setConfirmClear] = useState(false);
   const [pendingSnippet, setPendingSnippet] = useState<{ id: string; title: string; code: string } | null>(null);
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fileNameRef = useRef(fileName);
+  fileNameRef.current = fileName;
+
+  useEffect(() => {
+    return () => {
+      if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    };
+  }, []);
 
   const handleEditorDidMount = (editor: any) => {
     const savedScroll = localStorage.getItem(`scroll_pos_${fileName}`);
@@ -37,15 +46,22 @@ export default function EditorPane({
       const scrollHeight = e.scrollHeight;
       const clientHeight = editor.getLayoutInfo().height;
 
-      let progress = 0;
-      if (scrollHeight > clientHeight) {
-        progress = Math.min(100, Math.max(0, (scrollTop / (scrollHeight - clientHeight)) * 100));
-      } else {
-        progress = 100;
+      const ratio =
+        scrollHeight > clientHeight
+          ? Math.min(1, Math.max(0, scrollTop / (scrollHeight - clientHeight)))
+          : 1;
+
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${ratio})`;
       }
 
-      setScrollProgress(progress);
-      localStorage.setItem(`scroll_pos_${fileName}`, scrollTop.toString());
+      if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+      const currentFile = fileNameRef.current;
+      scrollSaveTimerRef.current = setTimeout(() => {
+        try {
+          localStorage.setItem(`scroll_pos_${currentFile}`, Math.round(scrollTop).toString());
+        } catch {}
+      }, 250);
     });
   };
 
@@ -78,8 +94,14 @@ export default function EditorPane({
     setSelectedSnippetId('');
   };
 
-  const lineCount = code ? code.split('\n').length : 0;
-  const charCount = code ? code.length : 0;
+  const { lineCount, charCount } = useMemo(() => {
+    if (!code) return { lineCount: 0, charCount: 0 };
+    let lines = 1;
+    for (let i = 0; i < code.length; i++) {
+      if (code.charCodeAt(i) === 10) lines++;
+    }
+    return { lineCount: lines, charCount: code.length };
+  }, [code]);
 
   return (
     <div className="h-full flex flex-col bg-[#0f172a]">
@@ -186,11 +208,12 @@ export default function EditorPane({
         </div>
       )}
 
-      {/* Scroll Progress Bar */}
-      <div className="h-0.5 w-full bg-slate-800 shrink-0">
+      {/* Scroll Progress Bar (Compositor-only scaleX) */}
+      <div className="h-0.5 w-full bg-slate-800 shrink-0 overflow-hidden" dir="ltr">
         <div
-          className="h-full bg-emerald-500 transition-all duration-150 ease-out"
-          style={{ width: `${scrollProgress}%` }}
+          ref={progressBarRef}
+          className="h-full w-full bg-emerald-500 origin-left transition-transform duration-150 ease-out will-change-transform"
+          style={{ transform: 'scaleX(0)' }}
         />
       </div>
 
@@ -218,3 +241,5 @@ export default function EditorPane({
     </div>
   );
 }
+
+export default React.memo(EditorPane);

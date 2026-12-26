@@ -20,8 +20,38 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const DEFAULT_MODEL = 'gemini-3-flash-preview';
-const FALLBACK_MODELS = ['gemini-3-flash-preview', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-4-hydrogen', 'gemini-3-flash-preview'];
 const MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const modelCooldowns = new Map<string, number>();
+
+function getKeyScope(customKey?: string): string {
+  const clean = (customKey || '').trim();
+  return clean ? `custom:${clean.slice(-8)}` : 'env';
+}
+
+function isModelCoolingDown(modelId: string, keyScope: string = 'env'): boolean {
+  const mapKey = `${keyScope}:${modelId}`;
+  const until = modelCooldowns.get(mapKey);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    modelCooldowns.delete(mapKey);
+    return false;
+  }
+  return true;
+}
+
+function recordModelFailure(modelId: string, err: any, keyScope: string = 'env'): void {
+  const mapKey = `${keyScope}:${modelId}`;
+  const raw = typeof err === 'string' ? err : err?.message || '';
+  const lower = raw.toLowerCase();
+  if (raw.includes('404') || raw.includes('NOT_FOUND')) {
+    modelCooldowns.set(mapKey, Date.now() + 30 * 60 * 1000);
+  } else if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || lower.includes('quota')) {
+    modelCooldowns.set(mapKey, Date.now() + 3 * 60 * 1000);
+  } else if (raw.includes('503') || raw.includes('UNAVAILABLE') || raw.includes('UPSTREAM_TIMEOUT') || lower.includes('timeout')) {
+    modelCooldowns.set(mapKey, Date.now() + 30 * 1000);
+  }
+}
 
 const INITIAL_FALLBACK_MODEL_IDS: string[] = [
   'gemini-3-flash-preview',
@@ -69,13 +99,15 @@ function resolveModelId(modelId?: string): string {
   return clean || DEFAULT_MODEL;
 }
 
-function getModelSequence(preferredModel?: string): string[] {
+function getModelSequence(preferredModel?: string, keyScope: string = 'env'): string[] {
   const primary = resolveModelId(preferredModel);
-  const seq = [primary];
+  const rawSeq = [primary];
   for (const fb of FALLBACK_MODELS) {
-    if (!seq.includes(fb)) seq.push(fb);
+    if (!rawSeq.includes(fb)) rawSeq.push(fb);
   }
-  return seq;
+  const healthy = rawSeq.filter((id) => !isModelCoolingDown(id, keyScope));
+  const cooled = rawSeq.filter((id) => isModelCoolingDown(id, keyScope));
+  return [...healthy, ...cooled];
 }
 
 function getAiClient(customKey?: string): GoogleGenAI {
@@ -129,6 +161,7 @@ function formatFriendlyGeminiError(err: any): { status: number; message: string 
 
 function shouldRetryWithFallback(err: any): boolean {
   const raw = typeof err === 'string' ? err : err?.message || '';
+  const lower = raw.toLowerCase();
   return (
     raw.includes('429') ||
     raw.includes('RESOURCE_EXHAUSTED') ||
@@ -136,8 +169,42 @@ function shouldRetryWithFallback(err: any): boolean {
     raw.includes('NOT_FOUND') ||
     raw.includes('503') ||
     raw.includes('UNAVAILABLE') ||
-    raw.includes('PROXY_GENERATION_DISABLED')
+    raw.includes('504') ||
+    raw.includes('DEADLINE_EXCEEDED') ||
+    raw.includes('PROXY_GENERATION_DISABLED') ||
+    raw.includes('UPSTREAM_TIMEOUT') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnreset') ||
+    lower.includes('fetch failed')
   );
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`UPSTREAM_TIMEOUT: ${label} exceeded ${ms}ms`));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function nextChunkWithTimeout<T>(
+  iterator: AsyncIterator<T>,
+  ms: number,
+  label: string
+): Promise<IteratorResult<T>> {
+  return withTimeout(iterator.next(), ms, label);
 }
 
 const FETCH_TOOLS = new Set([
@@ -744,14 +811,18 @@ async function startServer() {
     try {
       const { messages, systemInstruction, modelName, currentImagesBase64, settings } = req.body || {};
       const customKey = req.header('x-gemini-api-key');
+      const keyScope = getKeyScope(customKey);
       const ai = getAiClient(customKey);
-      const modelsToTry = getModelSequence(modelName);
+      const modelsToTry = getModelSequence(modelName, keyScope);
       const searchFallbackOptions = settings?.enableGoogleSearch === true ? [false, true] : [false];
       const isOpenOutput = !settings?.maxOutputTokens || Number(settings.maxOutputTokens) === 0;
       let lastErr: any = null;
+      let fatalNonRetryable = false;
 
       for (const disableSearchFallback of searchFallbackOptions) {
+        if (fatalNonRetryable) break;
         for (const candidateModel of modelsToTry) {
+          if (fatalNonRetryable) break;
           for (const toolMode of ['native', 'text-bridge'] as const) {
             try {
               const effectiveSys =
@@ -770,11 +841,15 @@ async function startServer() {
                 toolMode,
               });
 
-              let response = await ai.models.generateContent({
-                model: candidateModel,
-                contents,
-                config,
-              });
+              let response = await withTimeout(
+                ai.models.generateContent({
+                  model: candidateModel,
+                  contents,
+                  config,
+                }),
+                22000,
+                `generateContent(${candidateModel})`
+              );
 
               let accumulatedText = '';
               try {
@@ -896,10 +971,14 @@ async function startServer() {
               });
             } catch (err: any) {
               lastErr = err;
+              recordModelFailure(candidateModel, err, keyScope);
               if (toolMode === 'native' && isToolOrSystemUnsupportedError(err)) {
                 continue; // Retry exact same model with text-bridge tool mode
               }
-              if (!shouldRetryWithFallback(err)) break;
+              if (!shouldRetryWithFallback(err)) {
+                fatalNonRetryable = true;
+                break;
+              }
               break; // Break toolMode loop and move to next candidateModel
             }
           }
@@ -925,10 +1004,19 @@ async function startServer() {
     }
 
     let clientClosed = false;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    const stopHeartbeat = () => {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+    };
+
     res.on('close', () => {
       if (!res.writableEnded) {
         clientClosed = true;
       }
+      stopHeartbeat();
     });
 
     const sendEvent = (payload: any) => {
@@ -936,24 +1024,49 @@ async function startServer() {
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
 
+    // Periodic SSE comment heartbeat keeps mobile/proxy connections alive while waiting for slow models
+    heartbeatTimer = setInterval(() => {
+      if (clientClosed || res.writableEnded) {
+        stopHeartbeat();
+        return;
+      }
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        stopHeartbeat();
+      }
+    }, 4000);
+
     try {
       const { messages, systemInstruction, modelName, currentImagesBase64, settings } = req.body || {};
       const customKey = req.header('x-gemini-api-key');
+      const keyScope = getKeyScope(customKey);
       const ai = getAiClient(customKey);
-      const modelsToTry = getModelSequence(modelName);
+      const modelsToTry = getModelSequence(modelName, keyScope);
       const searchFallbackOptions = settings?.enableGoogleSearch === true ? [false, true] : [false];
       const isOpenOutput = !settings?.maxOutputTokens || Number(settings.maxOutputTokens) === 0;
       let lastErr: any = null;
       let succeeded = false;
+      let fatalNonRetryable = false;
 
       sendEvent({ type: 'status', message: 'جاري الاتصال بـ Gemini وصياغة الرد لحظياً...' });
 
       for (const disableSearchFallback of searchFallbackOptions) {
-        if (succeeded || clientClosed) break;
-        for (const candidateModel of modelsToTry) {
-          if (succeeded || clientClosed) break;
+        if (succeeded || clientClosed || fatalNonRetryable) break;
+        for (let modelIdx = 0; modelIdx < modelsToTry.length; modelIdx++) {
+          const candidateModel = modelsToTry[modelIdx];
+          if (succeeded || clientClosed || fatalNonRetryable) break;
+          if (modelIdx > 0) {
+            sendEvent({
+              type: 'status',
+              message: `جاري المتابعة عبر نموذج أسرع (${candidateModel})...`,
+            });
+          }
           for (const toolMode of ['native', 'text-bridge'] as const) {
-            if (succeeded || clientClosed) break;
+            if (succeeded || clientClosed || fatalNonRetryable) break;
+            let accumulatedText = '';
+            let groundingMetadata: any = null;
+            const clientFunctionCalls: any[] = [];
             try {
               const effectiveSys =
                 settings?.systemPromptOverride && settings.systemPromptOverride.trim()
@@ -971,23 +1084,34 @@ async function startServer() {
                 toolMode,
               });
 
-              let accumulatedText = '';
-              let groundingMetadata: any = null;
-              const clientFunctionCalls: any[] = [];
-
               const runTurn = async (suppressLiveChunkEmit: boolean = false) => {
                 const turnParts: any[] = [];
                 const turnFunctionCalls: any[] = [];
                 let turnRawText = '';
                 let isMaxTokens = false;
 
-                const responseStream = await ai.models.generateContentStream({
-                  model: candidateModel,
-                  contents,
-                  config,
-                });
+                const responseStream = await withTimeout(
+                  ai.models.generateContentStream({
+                    model: candidateModel,
+                    contents,
+                    config,
+                  }),
+                  12000,
+                  `generateContentStream(${candidateModel})`
+                );
 
-                for await (const chunk of responseStream) {
+                const iterator = responseStream[Symbol.asyncIterator]();
+                let chunkIndex = 0;
+                while (!clientClosed) {
+                  const timeoutMs = chunkIndex === 0 ? 12000 : 20000;
+                  const next = await nextChunkWithTimeout(
+                    iterator,
+                    timeoutMs,
+                    `streamChunk(${candidateModel}#${chunkIndex})`
+                  );
+                  if (next.done) break;
+                  chunkIndex++;
+                  const chunk = next.value;
                   if (clientClosed) break;
                   if (chunk.candidates?.[0]?.groundingMetadata) {
                     groundingMetadata = chunk.candidates[0].groundingMetadata;
@@ -1134,10 +1258,26 @@ async function startServer() {
               break;
             } catch (err: any) {
               lastErr = err;
+              recordModelFailure(candidateModel, err, keyScope);
+              // If we already streamed partial text to the client before failing, finish cleanly instead of restarting another model mid-sentence
+              if (accumulatedText && !clientClosed) {
+                sendEvent({
+                  type: 'done',
+                  text: accumulatedText,
+                  functionCalls: clientFunctionCalls,
+                  groundingMetadata,
+                  usedModel: candidateModel,
+                });
+                succeeded = true;
+                break;
+              }
               if (toolMode === 'native' && isToolOrSystemUnsupportedError(err)) {
                 continue; // Retry same model using universal text-bridge tool mode
               }
-              if (!shouldRetryWithFallback(err)) break;
+              if (!shouldRetryWithFallback(err)) {
+                fatalNonRetryable = true;
+                break;
+              }
               break; // Move to next fallback model
             }
           }
@@ -1148,8 +1288,10 @@ async function startServer() {
         const formatted = formatFriendlyGeminiError(lastErr);
         sendEvent({ type: 'error', message: formatted.message, code: formatted.status });
       }
+      stopHeartbeat();
       if (!res.writableEnded) res.end();
     } catch (err: any) {
+      stopHeartbeat();
       const formatted = formatFriendlyGeminiError(err);
       sendEvent({ type: 'error', message: formatted.message, code: formatted.status });
       if (!res.writableEnded) res.end();
@@ -1355,14 +1497,59 @@ ${errorText || ''}
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: [
+        {
+          name: 'midad-disable-hmr-ws',
+          enforce: 'post',
+          transform(code: string, id: string) {
+            if (id.includes('/vite/dist/client/client.mjs')) {
+              return {
+                code: code
+                  .replace('async connect(handlers) {', 'async connect(handlers) { return;')
+                  .replace('await wsTransport.disconnect();', 'return;')
+                  .replace('wsTransport.send(data);', 'return;'),
+                map: null,
+              };
+            }
+            return null;
+          },
+        },
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      } as any,
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'index.html' ||
+            base.startsWith('manifest.')
+          ) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(png|ico|svg|webp|jpg|jpeg)$/i.test(base)) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Plus, FileText, Trash2, Edit2, Copy, Search, Check, X, Folder, HardDrive } from 'lucide-react';
 import { ProjectFile } from '../App';
 
@@ -13,7 +13,7 @@ interface SidebarProps {
   className?: string;
 }
 
-export default function Sidebar({
+function Sidebar({
   files,
   activeFileId,
   onFileSelect,
@@ -49,9 +49,10 @@ export default function Sidebar({
     setEditingFileId(null);
   };
 
-  const filteredFiles = files.filter((f) =>
-    f.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredFiles = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return q ? files.filter((f) => f.name.toLowerCase().includes(q)) : files;
+  }, [files, searchQuery]);
 
   return (
     <aside className={className} dir="rtl">
@@ -216,3 +217,5 @@ export default function Sidebar({
     </aside>
   );
 }
+
+export default React.memo(Sidebar);

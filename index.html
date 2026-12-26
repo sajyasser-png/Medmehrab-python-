@@ -6,7 +6,7 @@
     
     <!-- PWA & Mobile Web Standards -->
     <meta name="theme-color" content="#78350f" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#111c30" media="(prefers-color-scheme: dark)" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -17,16 +17,16 @@
     <!-- Open Graph & Social Cards -->
     <meta property="og:title" content="محراب القرآن | منصة مداد الرحمن الذكية" />
     <meta property="og:description" content="منصة قرآنية متكاملة تتيح الاستماع للقراء والروايات المتعددة، وتوفر واجهة إسلامية حديثة وتجربة مستخدم روحانية." />
-    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:image" content="/pwa-512x512.png?v=3" />
     <meta property="og:type" content="website" />
 
     <!-- PWA Manifest & App Icons -->
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
-    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="manifest" href="/manifest.webmanifest?v=3" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=3" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png?v=3" />
+    <link rel="shortcut icon" href="/favicon.ico?v=3" />
 
     <!-- Early PWA Prompt Capture (prevents race condition) -->
     <script>
@@ -40,7 +40,11 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Tajawal:wght@300;400;500;700;800;900&family=Scheherazade+New:wght@400;500;600;700&family=Lateef:wght@400;500;600;700&family=Aref+Ruqaa:wght@400;700&family=Noto+Nastaliq+Urdu:wght@400;500;600;700&family=Reem+Kufi:wght@400;500;600;700&family=Lalezar&family=Qahiri&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;600;700&family=Lateef:wght@400;600;700&family=Aref+Ruqaa:wght@400;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Reem+Kufi:wght@400;600;700&family=Lalezar&family=Qahiri&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript>
+      <link href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;600;700&family=Lateef:wght@400;600;700&family=Aref+Ruqaa:wght@400;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Reem+Kufi:wght@400;600;700&family=Lalezar&family=Qahiri&display=swap" rel="stylesheet">
+    </noscript>
     <title>محراب القرآن | منصة مداد الرحمن الذكية</title>
   </head>
   <body>

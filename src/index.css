@@ -172,7 +172,66 @@ textarea:focus-visible {
   will-change: transform;
 }
 
+/* Compositor-only UI entrance animations for modals, popovers, and menus */
+@keyframes midadEnter {
+  from {
+    opacity: var(--midad-enter-opacity, 0);
+    transform: translate3d(0, var(--midad-enter-y, 0px), 0) scale(var(--midad-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-in {
+  animation-name: midadEnter;
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+.fade-in {
+  --midad-enter-opacity: 0;
+}
+
+.zoom-in-95 {
+  --midad-enter-scale: 0.95;
+}
+
+.slide-in-from-top-2 {
+  --midad-enter-y: -8px;
+}
+
+.slide-in-from-bottom-2 {
+  --midad-enter-y: 8px;
+}
+
+.duration-100 {
+  animation-duration: 100ms;
+}
+
+.duration-150 {
+  animation-duration: 150ms;
+}
+
+.duration-200 {
+  animation-duration: 200ms;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+/* Content containment for smoother scrolling of long chat threads */
+.chat-msg-contain {
+  contain: layout style;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-in {
+    animation: none;
+  }
   .gemini-cursor-star,
   .gemini-dock-arrive,
   .gemini-orbit-star,
@@ -191,5 +250,3 @@ textarea:focus-visible {
 .dark .bg-arabesque-pattern {
   background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23f59e0b' stroke-opacity='0.05' stroke-width='1'%3E%3Cpath d='M24 0L48 24L24 48L0 24Z'/%3E%3Ccircle cx='24' cy='24' r='8'/%3E%3C/g%3E%3C/svg%3E");
 }
-
-

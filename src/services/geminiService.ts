@@ -345,70 +345,123 @@ export async function sendChatMessageStream(
   signal?: AbortSignal
 ): Promise<{ text: string; functionCalls?: any[]; groundingMetadata?: any; usedModel?: string }> {
   const resolvedModel = resolveActualModelId(modelName);
-  const res = await fetch('/api/gemini/chat/stream', {
-    method: 'POST',
-    headers: getRequestHeaders(),
-    signal,
-    body: JSON.stringify({
-      messages,
-      systemInstruction,
-      modelName: resolvedModel,
-      currentImagesBase64,
-      settings,
-    }),
-  });
+  const internalController = new AbortController();
+  let timedOut = false;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  if (!res.ok || !res.body) {
-    return sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+  const resetIdleTimer = (ms: number) => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      timedOut = true;
+      internalController.abort();
+    }, ms);
+  };
+
+  const onExternalAbort = () => internalController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      internalController.abort();
+    } else {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
   }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder('utf-8');
-  let buffer = '';
+  let receivedDone = false;
   let finalResult: { text: string; functionCalls?: any[]; groundingMetadata?: any; usedModel?: string } = {
     text: '',
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    resetIdleTimer(20000);
+    const res = await fetch('/api/gemini/chat/stream', {
+      method: 'POST',
+      headers: getRequestHeaders(),
+      signal: internalController.signal,
+      body: JSON.stringify({
+        messages,
+        systemInstruction,
+        modelName: resolvedModel,
+        currentImagesBase64,
+        settings,
+      }),
+    });
 
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
+    if (!res.ok || !res.body) {
+      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+    }
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const jsonStr = trimmed.slice(5).trim();
-      if (!jsonStr) continue;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
 
-      let event: any;
-      try {
-        event = JSON.parse(jsonStr);
-      } catch {
-        continue;
-      }
+    while (true) {
+      resetIdleTimer(22000);
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-      if (event.type === 'status' && event.message) {
-        if (onStatus) onStatus(event.message);
-      } else if (event.type === 'chunk') {
-        finalResult.text = event.text || '';
-        if (onChunk) onChunk(finalResult.text);
-      } else if (event.type === 'done') {
-        finalResult = {
-          text: event.text || finalResult.text,
-          functionCalls: event.functionCalls,
-          groundingMetadata: event.groundingMetadata,
-          usedModel: event.usedModel,
-        };
-      } else if (event.type === 'error') {
-        throw new Error(event.message || 'فشل الاتصال بخادم Gemini.');
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const jsonStr = trimmed.slice(5).trim();
+        if (!jsonStr) continue;
+
+        let event: any;
+        try {
+          event = JSON.parse(jsonStr);
+        } catch {
+          continue;
+        }
+
+        if (event.type === 'status' && event.message) {
+          if (onStatus) onStatus(event.message);
+        } else if (event.type === 'chunk') {
+          finalResult.text = event.text || '';
+          if (onChunk) onChunk(finalResult.text);
+        } else if (event.type === 'done') {
+          receivedDone = true;
+          finalResult = {
+            text: event.text || finalResult.text,
+            functionCalls: event.functionCalls,
+            groundingMetadata: event.groundingMetadata,
+            usedModel: event.usedModel,
+          };
+        } else if (event.type === 'error') {
+          throw new Error(event.message || 'فشل الاتصال بخادم Gemini.');
+        }
       }
     }
-  }
 
-  return finalResult;
+    if (
+      !receivedDone &&
+      !finalResult.text.trim() &&
+      !(finalResult.functionCalls && finalResult.functionCalls.length > 0) &&
+      !signal?.aborted
+    ) {
+      if (onStatus) onStatus('جاري إعادة المحاولة بالوضع المباشر...');
+      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+    }
+
+    return finalResult;
+  } catch (err: any) {
+    if (signal?.aborted) {
+      throw err;
+    }
+    if (timedOut) {
+      if (finalResult.text.trim()) {
+        return finalResult;
+      }
+      if (onStatus) onStatus('تأخر البث المباشر — جاري جلب الرد بالوضع السريع...');
+      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+    }
+    throw err;
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer);
+    if (signal) signal.removeEventListener('abort', onExternalAbort);
+  }
 }
 
 export async function executePythonCode(

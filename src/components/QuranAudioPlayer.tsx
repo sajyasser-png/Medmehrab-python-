@@ -349,9 +349,8 @@ export default function QuranAudioPlayer({
                 <Users size={13} className="text-amber-600 dark:text-amber-400" />
                 <span>القارئ والرواية:</span>
               </label>
-              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>{allReciters.length} قارئ ورواية</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                {allReciters.length} قارئ ورواية
               </span>
             </div>
 
