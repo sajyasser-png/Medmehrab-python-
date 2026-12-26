@@ -18,11 +18,12 @@ import {
   Filter,
 } from 'lucide-react';
 import {
-  QURAN_RECITERS,
   getAvailableReciters,
   findReciterById,
   syncRecitersFromApi,
   fetchQuranAudioFromApi,
+  stripLeadingBasmala,
+  stripTajweedTags,
   QuranReciter,
 } from '../services/quranApiService';
 
@@ -50,7 +51,12 @@ export default function QuranAudioPlayer({
   const [selectedReciter, setSelectedReciter] = useState<string>(initialReciterId);
   const [surahName, setSurahName] = useState<string>(initialSurahName || `سورة ${surahNumber}`);
   const [numberOfAyahs, setNumberOfAyahs] = useState<number>(initialAyahs?.length || 0);
-  const [ayahs, setAyahs] = useState<AyahItem[]>(initialAyahs || []);
+  const [ayahs, setAyahs] = useState<AyahItem[]>(() =>
+    (initialAyahs || []).map((a) => ({
+      ...a,
+      text: stripLeadingBasmala(stripTajweedTags(a.text), surahNumber, a.numberInSurah),
+    }))
+  );
   const [currentAyahIndex, setCurrentAyahIndex] = useState<number>(
     initialAyahNumber ? initialAyahNumber - 1 : 0
   );
@@ -83,7 +89,7 @@ export default function QuranAudioPlayer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isReciterModalOpen]);
 
-  // Sync reciters state from global events
+  // Sync reciters state from global events & auto-refresh multi-source reciter catalog
   useEffect(() => {
     const handleRecitersUpdated = (e: any) => {
       if (e.detail && Array.isArray(e.detail) && e.detail.length > 0) {
@@ -91,6 +97,14 @@ export default function QuranAudioPlayer({
       }
     };
     window.addEventListener('quran-reciters-updated', handleRecitersUpdated);
+
+    const current = getAvailableReciters();
+    if (current.length < 350) {
+      syncRecitersFromApi().then((updated) => {
+        if (updated.length > 0) setAllReciters(updated);
+      });
+    }
+
     return () => {
       window.removeEventListener('quran-reciters-updated', handleRecitersUpdated);
     };
@@ -132,7 +146,12 @@ export default function QuranAudioPlayer({
           setSurahName(audioData.surahName);
           setNumberOfAyahs(audioData.numberOfAyahs);
           if (audioData.ayahs && audioData.ayahs.length > 0) {
-            setAyahs(audioData.ayahs);
+            setAyahs(
+              audioData.ayahs.map((a: AyahItem) => ({
+                ...a,
+                text: stripLeadingBasmala(stripTajweedTags(a.text), surahNumber, a.numberInSurah),
+              }))
+            );
           }
         }
       } catch (err) {
@@ -280,8 +299,15 @@ export default function QuranAudioPlayer({
   };
 
   const copyFullSurah = () => {
-    const text = ayahs.map(a => `﴿${a.numberInSurah}﴾ ${a.text}`).join(' ');
-    navigator.clipboard.writeText(`${surahName}\n\n${text}`);
+    const basmalaLine =
+      surahNumber !== 1 && surahNumber !== 9 ? 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\n\n' : '';
+    const text = ayahs
+      .map(
+        (a) =>
+          `${stripLeadingBasmala(stripTajweedTags(a.text), surahNumber, a.numberInSurah)} ﴿${a.numberInSurah}﴾`
+      )
+      .join(' ');
+    navigator.clipboard.writeText(`${surahName}\n\n${basmalaLine}${text}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -294,7 +320,10 @@ export default function QuranAudioPlayer({
   };
 
   const filteredAyahs = ayahs.filter(a => a.text.includes(searchQuery));
-  const activeReciter = QURAN_RECITERS.find(r => r.id === selectedReciter) || QURAN_RECITERS[0];
+  const activeReciter =
+    allReciters.find((r) => r.id === selectedReciter) ||
+    currentReciterObj ||
+    findReciterById(selectedReciter);
 
   return (
     <div className="my-3 rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-gradient-to-br from-amber-50/70 via-white to-amber-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-amber-950/20 shadow-md overflow-hidden text-right" dir="rtl">
@@ -553,21 +582,30 @@ export default function QuranAudioPlayer({
               <p className="text-center text-slate-400 text-xs py-4">لم يتم العثور على نتائج للبحث</p>
             ) : (
               <div className="leading-[2.05] text-justify text-[15.5px] sm:text-[17.5px] font-serif text-slate-900 dark:text-amber-50">
-                {filteredAyahs.map((ayah, index) => {
-                  const isCurrentPlaying = playMode === 'ayah' && index === currentAyahIndex;
+                {filteredAyahs.map((ayah) => {
+                  const originalIndex = ayahs.findIndex(
+                    (a) => a.numberInSurah === ayah.numberInSurah
+                  );
+                  const targetIndex = originalIndex >= 0 ? originalIndex : 0;
+                  const isCurrentPlaying = playMode === 'ayah' && targetIndex === currentAyahIndex;
+                  const displayText = stripLeadingBasmala(
+                    stripTajweedTags(ayah.text),
+                    surahNumber,
+                    ayah.numberInSurah
+                  );
 
                   return (
                     <span
                       key={ayah.numberInSurah}
                       ref={isCurrentPlaying ? currentAyahRef : null}
-                      onClick={() => playSpecificAyah(index)}
+                      onClick={() => playSpecificAyah(targetIndex)}
                       className={`inline cursor-pointer px-1 py-0.5 rounded transition-all duration-200 hover:bg-amber-200/60 dark:hover:bg-amber-900/40 ${
                         isCurrentPlaying
                           ? 'bg-amber-300/80 dark:bg-amber-800/80 text-amber-950 dark:text-white font-bold shadow-xs ring-2 ring-amber-500'
                           : ''
                       }`}
                     >
-                      {ayah.text}{' '}
+                      {displayText}{' '}
                       <span className="inline-flex items-center justify-center font-sans text-xs text-amber-700 dark:text-amber-400 mx-1 px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950/80 rounded-full border border-amber-300 dark:border-amber-800 select-none">
                         ﴿{ayah.numberInSurah}﴾
                       </span>{' '}
@@ -694,11 +732,21 @@ export default function QuranAudioPlayer({
             {/* Reciter Grid List */}
             <div className="p-3 sm:p-5 overflow-y-auto flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {(() => {
+                const normalizeAr = (s: string) =>
+                  (s || '')
+                    .replace(/[\u064B-\u065F\u0670]/g, '')
+                    .replace(/[أإآٱ]/g, 'ا')
+                    .replace(/ة/g, 'ه')
+                    .replace(/[ىی]/g, 'ي')
+                    .trim()
+                    .toLowerCase();
+                const qNorm = normalizeAr(reciterSearchQuery);
+
                 const filteredList = allReciters.filter(r => {
                   const matchSearch =
-                    !reciterSearchQuery.trim() ||
-                    r.name.includes(reciterSearchQuery.trim()) ||
-                    r.style.includes(reciterSearchQuery.trim()) ||
+                    !qNorm ||
+                    normalizeAr(r.name).includes(qNorm) ||
+                    normalizeAr(r.style).includes(qNorm) ||
                     (r.englishName && r.englishName.toLowerCase().includes(reciterSearchQuery.trim().toLowerCase()));
 
                   if (!matchSearch) return false;

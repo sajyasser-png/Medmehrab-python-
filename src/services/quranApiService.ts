@@ -154,33 +154,63 @@ export interface QuranReciter {
   rewayaId?: number;
   reciterId?: number;
   isMp3Quran?: boolean;
+  isVerseByVerse?: boolean;
+  source?: 'islamic-network' | 'mp3quran';
 }
 
+export const VERSE_BY_VERSE_EDITION_IDS = new Set<string>([
+  'ar.alafasy',
+  'ar.abdulbasitmurattal',
+  'ar.abdullahbasfar',
+  'ar.abdurrahmaansudais',
+  'ar.abdulsamad',
+  'ar.shaatree',
+  'ar.ahmedajamy',
+  'ar.hanirifai',
+  'ar.husary',
+  'ar.husarymujawwad',
+  'ar.hudhaify',
+  'ar.ibrahimakhbar',
+  'ar.mahermuaiqly',
+  'ar.minshawi',
+  'ar.minshawimujawwad',
+  'ar.muhammadayyoub',
+  'ar.muhammadjibreel',
+  'ar.saoodshuraym',
+  'ar.parhizgar',
+  'ar.aymanswoaid',
+]);
+
 export const BASE_ISLAMIC_NETWORK_RECITERS: QuranReciter[] = [
-  { id: 'ar.alafasy', name: 'الشيخ مشاري راشد العفاسي', englishName: 'Mishary Rashid Alafasy', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.abdulbasitmurattal', name: 'الشيخ عبد الباسط عبد الصمد (مرتل)', englishName: 'Abdul Basit (Murattal)', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.abdulbasitmujawwad', name: 'الشيخ عبد الباسط عبد الصمد (مجوّد)', englishName: 'Abdul Basit (Mujawwad)', style: 'المصحف المجود' },
-  { id: 'ar.minshawi', name: 'الشيخ محمد صديق المنشاوي (مرتل)', englishName: 'Minshawi (Murattal)', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.minshawimujawwad', name: 'الشيخ محمد صديق المنشاوي (مجوّد)', englishName: 'Minshawi (Mujawwad)', style: 'المصحف المجود' },
-  { id: 'ar.husary', name: 'الشيخ محمود خليل الحصري', englishName: 'Mahmoud Khalil Al-Husary', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.husarymujawwad', name: 'الشيخ محمود خليل الحصري (مجوّد)', englishName: 'Al-Husary (Mujawwad)', style: 'المصحف المجود' },
-  { id: 'ar.hudhaify', name: 'الشيخ علي بن عبد الرحمن الحذيفي', englishName: 'Ali Al-Hudhaify', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.saoodshuraym', name: 'الشيخ سعود الشريم', englishName: 'Saood Al-Shuraym', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.sudais', name: 'الشيخ عبد الرحمن السدیس', englishName: 'Abdur-Rahman As-Sudais', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.mahermuaiqly', name: 'الشيخ ماهر المعيقلي', englishName: 'Maher Al Muaiqly', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.ghamadi', name: 'الشيخ سعد الغامدي', englishName: 'Saad Al-Ghamdi', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.shaatree', name: 'الشيخ أبو بكر الشاطري', englishName: 'Abu Bakr Al-Shatri', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.muhammadayyoub', name: 'الشيخ محمد أيوب', englishName: 'Muhammad Ayyoub', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.hanrifai', name: 'الشيخ هاني الرفاعي', englishName: 'Hani Ar-Rifai', style: 'حفص عن عاصم - مرتل' },
-  { id: 'ar.parhizgar', name: 'الشيخ شهريار برهيزكار', englishName: 'Parhizgar', style: 'تلاوة تعليمية' },
+  { id: 'ar.alafasy', name: 'الشيخ مشاري راشد العفاسي', englishName: 'Mishary Rashid Alafasy', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.abdulbasitmurattal', name: 'الشيخ عبد الباسط عبد الصمد (مرتل)', englishName: 'Abdul Basit (Murattal)', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.abdulbasitmujawwad', name: 'الشيخ عبد الباسط عبد الصمد (مجوّد)', englishName: 'Abdul Basit (Mujawwad)', style: 'المصحف المجود', source: 'islamic-network' },
+  { id: 'ar.minshawi', name: 'الشيخ محمد صديق المنشاوي (مرتل)', englishName: 'Minshawi (Murattal)', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.minshawimujawwad', name: 'الشيخ محمد صديق المنشاوي (مجوّد)', englishName: 'Minshawi (Mujawwad)', style: 'المصحف المجود', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.husary', name: 'الشيخ محمود خليل الحصري', englishName: 'Mahmoud Khalil Al-Husary', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.husarymujawwad', name: 'الشيخ محمود خليل الحصري (مجوّد)', englishName: 'Al-Husary (Mujawwad)', style: 'المصحف المجود', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.hudhaify', name: 'الشيخ علي بن عبد الرحمن الحذيفي', englishName: 'Ali Al-Hudhaify', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.saoodshuraym', name: 'الشيخ سعود الشريم', englishName: 'Saood Al-Shuraym', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.sudais', name: 'الشيخ عبد الرحمن السديس', englishName: 'Abdur-Rahman As-Sudais', style: 'حفص عن عاصم - مرتل', source: 'islamic-network' },
+  { id: 'ar.mahermuaiqly', name: 'الشيخ ماهر المعيقلي', englishName: 'Maher Al Muaiqly', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.ghamadi', name: 'الشيخ سعد الغامدي', englishName: 'Saad Al-Ghamdi', style: 'حفص عن عاصم - مرتل', source: 'islamic-network' },
+  { id: 'ar.shaatree', name: 'الشيخ أبو بكر الشاطري', englishName: 'Abu Bakr Al-Shatri', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.muhammadayyoub', name: 'الشيخ محمد أيوب', englishName: 'Muhammad Ayyoub', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.hanrifai', name: 'الشيخ هاني الرفاعي', englishName: 'Hani Ar-Rifai', style: 'حفص عن عاصم - مرتل', isVerseByVerse: true, source: 'islamic-network' },
+  { id: 'ar.parhizgar', name: 'الشيخ شهريار برهيزكار', englishName: 'Parhizgar', style: 'تلاوة تعليمية', isVerseByVerse: true, source: 'islamic-network' },
 ];
+
+const RECITERS_CACHE_KEY = 'quran_dynamic_reciters_v4';
+const RECITERS_LEGACY_CACHE_KEY = 'quran_dynamic_reciters_v3';
 
 let dynamicRecitersCache: QuranReciter[] = [...BASE_ISLAMIC_NETWORK_RECITERS];
 
-// Try reading cached reciters from localStorage
+// Try reading cached reciters from localStorage (v4 preferred, v3 instant fallback)
 try {
   if (typeof window !== 'undefined' && window.localStorage) {
-    const saved = localStorage.getItem('quran_dynamic_reciters_v3');
+    const saved =
+      localStorage.getItem(RECITERS_CACHE_KEY) ||
+      localStorage.getItem(RECITERS_LEGACY_CACHE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -208,65 +238,120 @@ export const QURAN_RECITERS: QuranReciter[] = new Proxy(BASE_ISLAMIC_NETWORK_REC
 });
 
 /**
- * Live fetcher from MP3Quran v3 API
- * Scans all 240+ reciters and 280+ moshafs across 22 Rewayas
+ * Live multi-source reciter aggregator:
+ * Combines MP3Quran v3 API (300+ moshafs) AND AlQuran Cloud audio editions (160+ Arabic narrations & reciters)
  */
 export async function syncRecitersFromApi(): Promise<QuranReciter[]> {
   try {
-    const url = 'https://mp3quran.net/api/v3/reciters?language=ar';
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const rawReciters = data?.reciters;
-    if (!Array.isArray(rawReciters) || rawReciters.length === 0) {
-      return dynamicRecitersCache;
-    }
+    const [mp3Res, aqRes] = await Promise.allSettled([
+      fetch('https://mp3quran.net/api/v3/reciters?language=ar').then((res) => {
+        if (!res.ok) throw new Error(`MP3Quran HTTP ${res.status}`);
+        return res.json();
+      }),
+      fetch('https://api.alquran.cloud/v1/edition?format=audio&language=ar').then((res) => {
+        if (!res.ok) throw new Error(`AlQuran Cloud HTTP ${res.status}`);
+        return res.json();
+      }),
+    ]);
 
-    const fetchedItems: QuranReciter[] = [];
+    const mp3Items: QuranReciter[] = [];
+    if (mp3Res.status === 'fulfilled' && Array.isArray(mp3Res.value?.reciters)) {
+      for (const r of mp3Res.value.reciters) {
+        const rawName = (r.name || '').trim();
+        const rId = r.id;
+        const cleanName =
+          rawName.startsWith('الشيخ') || rawName.startsWith('القارئ')
+            ? rawName
+            : `الشيخ ${rawName}`;
 
-    for (const r of rawReciters) {
-      const rawName = (r.name || '').trim();
-      const rId = r.id;
-      const cleanName = rawName.startsWith('الشيخ') || rawName.startsWith('القارئ')
-        ? rawName
-        : `الشيخ ${rawName}`;
+        if (Array.isArray(r.moshaf)) {
+          for (const m of r.moshaf) {
+            const mId = m.id;
+            const styleName = (m.name || 'حفص عن عاصم - مرتل').trim();
+            const serverUrl = (m.server || '').trim();
+            const surahListStr = m.surah_list || '';
+            let surahList: number[] = [];
+            try {
+              surahList = surahListStr
+                .split(',')
+                .map((x: string) => parseInt(x.trim(), 10))
+                .filter((n: number) => !isNaN(n));
+            } catch {
+              surahList = Array.from({ length: 114 }, (_, i) => i + 1);
+            }
 
-      if (Array.isArray(r.moshaf)) {
-        for (const m of r.moshaf) {
-          const mId = m.id;
-          const styleName = (m.name || 'حفص عن عاصم - مرتل').trim();
-          const serverUrl = (m.server || '').trim();
-          const surahListStr = m.surah_list || '';
-          let surahList: number[] = [];
-          try {
-            surahList = surahListStr.split(',').map((x: string) => parseInt(x.trim(), 10)).filter((n: number) => !isNaN(n));
-          } catch(e) {
-            surahList = Array.from({ length: 114 }, (_, i) => i + 1);
+            mp3Items.push({
+              id: `mp3q_${rId}_${mId}`,
+              name: cleanName,
+              englishName: r.letter || '',
+              style: styleName,
+              server: serverUrl,
+              surahList: surahList.length > 0 ? surahList : Array.from({ length: 114 }, (_, i) => i + 1),
+              surahTotal: surahList.length || 114,
+              rewayaId: m.rewaya_id,
+              reciterId: rId,
+              isMp3Quran: true,
+              source: 'mp3quran',
+            });
           }
-
-          fetchedItems.push({
-            id: `mp3q_${rId}_${mId}`,
-            name: cleanName,
-            englishName: r.letter || '',
-            style: styleName,
-            server: serverUrl,
-            surahList: surahList.length > 0 ? surahList : Array.from({ length: 114 }, (_, i) => i + 1),
-            surahTotal: surahList.length || 114,
-            rewayaId: m.rewaya_id,
-            reciterId: rId,
-            isMp3Quran: true
-          });
         }
       }
     }
 
-    // Merge base Islamic Network reciters at the top, then MP3Quran reciters
+    const aqItems: QuranReciter[] = [];
+    if (aqRes.status === 'fulfilled' && Array.isArray(aqRes.value?.data)) {
+      for (const ed of aqRes.value.data) {
+        const id = String(ed?.identifier || '').trim();
+        if (!id || id.endsWith('-2') || id.endsWith('-surah')) continue;
+        if (id.includes('francais') || id.includes('oimaoqataris') || id.includes('naeemsultan')) continue;
+
+        const rawArName = String(ed?.name || '').trim();
+        if (!rawArName || rawArName === id) continue;
+
+        const parenMatch = rawArName.match(/\(([^)]+)\)/);
+        const extractedDetail = parenMatch ? parenMatch[1].trim() : '';
+        const baseName = rawArName.replace(/\([^)]+\)/g, '').replace(/\s+/g, ' ').trim();
+        const formattedName =
+          baseName.startsWith('الشيخ') || baseName.startsWith('القارئ') || baseName.startsWith('ال')
+            ? baseName
+            : `الشيخ ${baseName}`;
+
+        const isVerse = ed?.type === 'versebyverse';
+        let styleLabel = extractedDetail || (isVerse ? 'حفص عن عاصم - مرتل (آية بآية)' : 'حفص عن عاصم - مرتل');
+        if (extractedDetail === 'مجوَّد' || extractedDetail === 'المجود') {
+          styleLabel = 'المصحف المجود';
+        } else if (extractedDetail === 'مع الأطفال') {
+          styleLabel = 'المصحف المعلم (مع الأطفال)';
+        }
+
+        aqItems.push({
+          id,
+          name: formattedName,
+          englishName: String(ed?.englishName || '').trim(),
+          style: styleLabel,
+          surahTotal: 114,
+          isVerseByVerse: isVerse || VERSE_BY_VERSE_EDITION_IDS.has(id),
+          source: 'islamic-network',
+        });
+      }
+    }
+
+    if (mp3Items.length === 0 && aqItems.length === 0) {
+      return dynamicRecitersCache;
+    }
+
+    // Merge curated base classics -> MP3Quran moshafs -> AlQuran Cloud narrations & reciters
     const mergedMap = new Map<string, QuranReciter>();
     for (const item of BASE_ISLAMIC_NETWORK_RECITERS) {
       mergedMap.set(item.id, item);
     }
-    for (const item of fetchedItems) {
+    for (const item of mp3Items) {
       mergedMap.set(item.id, item);
+    }
+    for (const item of aqItems) {
+      if (!mergedMap.has(item.id)) {
+        mergedMap.set(item.id, item);
+      }
     }
 
     const mergedList = Array.from(mergedMap.values());
@@ -274,7 +359,7 @@ export async function syncRecitersFromApi(): Promise<QuranReciter[]> {
 
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        localStorage.setItem('quran_dynamic_reciters_v3', JSON.stringify(mergedList));
+        localStorage.setItem(RECITERS_CACHE_KEY, JSON.stringify(mergedList));
         localStorage.setItem('quran_reciters_last_sync', new Date().toISOString());
       }
     } catch (e) {
@@ -285,7 +370,7 @@ export async function syncRecitersFromApi(): Promise<QuranReciter[]> {
       window.dispatchEvent(new CustomEvent('quran-reciters-updated', { detail: mergedList }));
     }
 
-    console.log(`[Quran API] Synchronized ${mergedList.length} reciters & narrations from MP3Quran!`);
+    console.log(`[Quran API] Synchronized ${mergedList.length} reciters & narrations from MP3Quran & AlQuran Cloud!`);
     return mergedList;
   } catch (e) {
     console.warn("[Quran API] Syncing reciters from API failed, using cached list:", e);
@@ -394,6 +479,29 @@ export function stripTajweedTags(text: string): string {
   return text.replace(/\[[a-zA-Z0-9_:|~#\-\.\s\d]*\]?/g, '').replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * Strips the leading Basmala that AlQuran Cloud prepends to Ayah 1 of Surahs 2–114
+ * (preserving Surah 1 Al-Fatihah where Basmala is Ayah 1, and Surah 9 At-Tawbah which has none).
+ */
+export function stripLeadingBasmala(text: string, surahNumber: number, ayahNumber: number): string {
+  if (!text || surahNumber === 1 || surahNumber === 9 || ayahNumber !== 1) return text;
+  const trimmed = text.trim();
+  const match = trimmed.match(/^(\S+\s+\S+\s+\S+\s+\S+)(?:\s+([\s\S]+))?$/);
+  if (!match || !match[2]) return text;
+
+  const normalizedPrefix = match[1]
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200B-\u200F]/g, '')
+    .replace(/[ٱأإآ]/g, 'ا')
+    .replace(/[ىی]/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (normalizedPrefix === 'بسم الله الرحمن الرحيم') {
+    return match[2].trim();
+  }
+  return text;
+}
+
 const apiCache = new Map<string, any>();
 
 /**
@@ -417,7 +525,7 @@ export async function fetchSurahFromApi(surahIdentifier: number | string, editio
     // Compact ayahs list to save tokens and avoid payload truncation
     const cleanAyahs = (data.ayahs || []).map((a: any) => ({
       numberInSurah: a.numberInSurah,
-      text: stripTajweedTags(a.text)
+      text: stripLeadingBasmala(stripTajweedTags(a.text), surahNumber, a.numberInSurah)
     }));
 
     const finalResult = {
@@ -449,7 +557,7 @@ export async function fetchAyahFromApi(surahNumber: number, ayahNumber: number, 
     const data = await res.json();
     const result = data?.data || null;
     if (result && result.text) {
-      result.text = stripTajweedTags(result.text);
+      result.text = stripLeadingBasmala(stripTajweedTags(result.text), surahNumber, ayahNumber);
     }
     if (result) apiCache.set(url, result);
     return result;
@@ -486,7 +594,7 @@ export async function fetchQuranAudioFromApi(surahIdentifier: number | string, r
             return {
               surahNumber,
               ayahNumber,
-              text: data.text,
+              text: stripLeadingBasmala(stripTajweedTags(data.text || ''), surahNumber, ayahNumber),
               audioUrl: data.audio || data.audioSecondary?.[0],
               reciterName: `${reciterObj.name} (${reciterObj.style})`,
               surahName: data.surah?.name || `سورة ${surahNumber}`
@@ -510,21 +618,34 @@ export async function fetchQuranAudioFromApi(surahIdentifier: number | string, r
       let numberOfAyahs = 0;
 
       try {
-        const url = `https://api.alquran.cloud/v1/surah/${surahNumber}/ar.uthmani`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const rawData = await res.json();
-          const data = rawData?.data;
-          if (data) {
-            surahName = data.name;
-            englishName = data.englishName;
-            numberOfAyahs = data.numberOfAyahs;
-            ayahsAudio = (data.ayahs || []).map((a: any) => ({
-              numberInSurah: a.numberInSurah,
-              text: a.text,
-              audio: null
-            }));
-          }
+        const verseEdition =
+          VERSE_BY_VERSE_EDITION_IDS.has(reciterEdition) || reciterObj.isVerseByVerse
+            ? reciterEdition
+            : 'ar.alafasy';
+
+        const [textRes, verseAudioRes] = await Promise.allSettled([
+          fetch(`https://api.alquran.cloud/v1/surah/${surahNumber}/ar.uthmani`).then((r) =>
+            r.ok ? r.json() : null
+          ),
+          fetch(`https://api.alquran.cloud/v1/surah/${surahNumber}/${verseEdition}`).then((r) =>
+            r.ok ? r.json() : null
+          ),
+        ]);
+
+        const textData = textRes.status === 'fulfilled' ? textRes.value?.data : null;
+        const audioData = verseAudioRes.status === 'fulfilled' ? verseAudioRes.value?.data : null;
+        const primaryData = textData || audioData;
+
+        if (primaryData) {
+          surahName = primaryData.name;
+          englishName = primaryData.englishName;
+          numberOfAyahs = primaryData.numberOfAyahs;
+          const audioAyahsList: any[] = audioData?.ayahs || [];
+          ayahsAudio = (primaryData.ayahs || []).map((a: any, idx: number) => ({
+            numberInSurah: a.numberInSurah,
+            text: stripLeadingBasmala(stripTajweedTags(a.text), surahNumber, a.numberInSurah),
+            audio: audioAyahsList[idx]?.audio || a.audio || null,
+          }));
         }
       } catch (e) {
         console.warn("Could not fetch surah ayahs metadata:", e);
