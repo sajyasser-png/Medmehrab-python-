@@ -41,8 +41,8 @@ export function usePWAInstall() {
     checkStandalone();
 
     // Check if early captured prompt exists
-    if (window.__pwaPrompt && !deferredPrompt) {
-      setDeferredPrompt(window.__pwaPrompt);
+    if (window.__pwaPrompt) {
+      setDeferredPrompt((prev) => prev || window.__pwaPrompt || null);
     }
 
     // Detect iOS devices
@@ -78,7 +78,7 @@ export function usePWAInstall() {
       window.removeEventListener('pwa-prompt-available', handleEarlyPromptAvailable);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
-  }, [deferredPrompt]);
+  }, []);
 
   const install = async (): Promise<boolean> => {
     const promptToUse = deferredPrompt || window.__pwaPrompt;

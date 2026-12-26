@@ -125,6 +125,99 @@ function getAiClient(customKey?: string): GoogleGenAI {
   });
 }
 
+// Dedicated v1beta audio client for Gemini TTS models (SDK 3.x defaults to v1).
+const GEMINI_TTS_MODELS: { id: string; api: 'interactions' | 'generateContent' }[] = [
+  { id: 'gemini-3.8-flash-lite-tts', api: 'interactions' },
+  { id: 'gemini-3.8-flash-tts', api: 'interactions' },
+  { id: 'gemini-3.1-flash-tts-preview', api: 'generateContent' },
+  { id: 'gemini-2.5-flash-preview-tts', api: 'generateContent' },
+  { id: 'gemini-2.5-pro-preview-tts', api: 'generateContent' },
+];
+
+const defaultEnvKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+const audioAi = defaultEnvKey
+  ? new GoogleGenAI({
+      apiKey: defaultEnvKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
+
+function getAudioAiClient(customKey?: string): GoogleGenAI {
+  const cleanCustom = (customKey || '').trim();
+  if (!cleanCustom && audioAi) return audioAi;
+  const apiKey = (cleanCustom || process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('لم يتم العثور على مفتاح GEMINI_API_KEY. يرجى إدخال مفتاحك المخصص من زر المفتاح (🔑) أو التحقق من Settings > Secrets.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function getTtsModelSequence(keyScope: string = 'env') {
+  const healthy = GEMINI_TTS_MODELS.filter((m) => !isModelCoolingDown(m.id, keyScope));
+  const cooled = GEMINI_TTS_MODELS.filter((m) => isModelCoolingDown(m.id, keyScope));
+  return [...healthy, ...cooled];
+}
+
+function parseSampleRateFromMime(mimeType?: string): number {
+  const match = mimeType?.match(/rate\s*=\s*(\d+)/i);
+  const parsed = match ? Number(match[1]) : 24000;
+  return Number.isFinite(parsed) && parsed >= 8000 && parsed <= 96000 ? parsed : 24000;
+}
+
+function wrapPcmAsWav(pcm: Buffer, sampleRate = 24000, channels = 1, bitsPerSample = 16): Buffer {
+  // If buffer already contains a RIFF/WAV header, return as-is.
+  if (pcm.length >= 12 && pcm.subarray(0, 4).toString('ascii') === 'RIFF' && pcm.subarray(8, 12).toString('ascii') === 'WAVE') {
+    return pcm;
+  }
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20); // PCM audio format
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function cleanTextForArabicSpeech(raw: string): string {
+  const cleaned = String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' مقطع برمجي. ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' رابط ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_~>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned.length <= 3200) return cleaned;
+  const slice = cleaned.slice(0, 3200);
+  const lastStop = Math.max(slice.lastIndexOf('۔'), slice.lastIndexOf('.'), slice.lastIndexOf('،'), slice.lastIndexOf(' '));
+  return lastStop > 2400 ? slice.slice(0, lastStop) : slice;
+}
+
 function formatFriendlyGeminiError(err: any): { status: number; message: string } {
   const raw = typeof err === 'string' ? err : err?.message || JSON.stringify(err);
   const status = Number(err?.status || err?.code) || 500;
@@ -1495,6 +1588,124 @@ ${errorText || ''}
     }
   });
 
+  // Gemini-only Text-to-Speech endpoint using ordered Gemini audio model fallback
+  app.post('/api/gemini/tts', async (req, res) => {
+    try {
+      const customKey = typeof req.headers['x-gemini-api-key'] === 'string' ? req.headers['x-gemini-api-key'] : undefined;
+      const keyScope = getKeyScope(customKey);
+      const { text, voice } = req.body || {};
+      const cleanText = cleanTextForArabicSpeech(text || '');
+
+      if (!cleanText) {
+        return res.status(400).json({ error: 'لا يوجد نص صالح للقراءة الصوتية.' });
+      }
+
+      const allowedVoices = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+      const selectedVoice = typeof voice === 'string' && allowedVoices.has(voice) ? voice : 'Kore';
+      const ttsClient = getAudioAiClient(customKey);
+      const sequence = getTtsModelSequence(keyScope);
+      let lastErr: any = null;
+
+      for (const candidate of sequence) {
+        try {
+          if (candidate.api === 'interactions') {
+            const interaction = await withTimeout(
+              ttsClient.interactions.create({
+                model: candidate.id,
+                input: [
+                  {
+                    type: 'text',
+                    text: cleanText,
+                    annotations: [
+                      {
+                        type: 'speech_metadata',
+                        style: 'Clear, calm, articulate Modern Standard Arabic narrator with natural pauses',
+                      },
+                    ],
+                  },
+                ],
+                response_format: { type: 'audio' },
+                generation_config: {
+                  speech_config: [
+                    {
+                      language: 'ar',
+                      voice: selectedVoice,
+                    },
+                  ],
+                },
+                store: false,
+              } as any),
+              20000,
+              `TTS ${candidate.id}`
+            );
+
+            const audio = (interaction as any)?.output_audio;
+            if (!audio?.data) {
+              throw new Error(`No audio data returned by ${candidate.id}`);
+            }
+            const rawBytes = Buffer.from(audio.data, 'base64');
+            const wavBytes = wrapPcmAsWav(rawBytes, parseSampleRateFromMime(audio.mime_type));
+            return res.json({
+              audioBase64: wavBytes.toString('base64'),
+              mimeType: 'audio/wav',
+              model: candidate.id,
+              voice: selectedVoice,
+            });
+          } else {
+            const response = await withTimeout(
+              ttsClient.models.generateContent({
+                model: candidate.id,
+                contents: [{ parts: [{ text: cleanText }] }],
+                config: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: {
+                        voiceName: selectedVoice,
+                      },
+                    },
+                  },
+                },
+              } as any),
+              20000,
+              `TTS ${candidate.id}`
+            );
+
+            const parts = response.candidates?.[0]?.content?.parts || [];
+            const audioPart = parts.find((p: any) => p?.inlineData?.data);
+            const inlineData = audioPart?.inlineData;
+            if (!inlineData?.data) {
+              throw new Error(`No inline audio data returned by ${candidate.id}`);
+            }
+            const rawBytes = Buffer.from(inlineData.data, 'base64');
+            const wavBytes = wrapPcmAsWav(rawBytes, parseSampleRateFromMime(inlineData.mimeType));
+            return res.json({
+              audioBase64: wavBytes.toString('base64'),
+              mimeType: 'audio/wav',
+              model: candidate.id,
+              voice: selectedVoice,
+            });
+          }
+        } catch (err: any) {
+          lastErr = err;
+          recordModelFailure(candidate.id, err, keyScope);
+          if (!shouldRetryWithFallback(err)) {
+            const raw = String(err?.message || '');
+            if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED')) {
+              break;
+            }
+          }
+        }
+      }
+
+      const formatted = formatFriendlyGeminiError(lastErr || new Error('تعذر توليد الصوت عبر نماذج Gemini الصوتية حالياً.'));
+      return res.status(formatted.status).json({ error: formatted.message });
+    } catch (err: any) {
+      const formatted = formatFriendlyGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       plugins: [
@@ -1538,6 +1749,13 @@ ${errorText || ''}
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
             res.setHeader('Pragma', 'no-cache');
             res.setHeader('Expires', '0');
+            if (base === 'sw.js') {
+              res.setHeader('Service-Worker-Allowed', '/');
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            }
+            if (base === 'manifest.webmanifest' || base === 'manifest.json') {
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            }
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           } else if (/\.(png|ico|svg|webp|jpg|jpeg)$/i.test(base)) {
@@ -1546,6 +1764,9 @@ ${errorText || ''}
         },
       })
     );
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ error: 'API endpoint not found' });
+    });
     app.get('*', (_req, res) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');

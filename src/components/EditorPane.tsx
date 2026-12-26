@@ -2,6 +2,7 @@ import React, { useState, useRef, useMemo, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { Copy, Check, Trash2, FileCode, Maximize2, Minimize2 } from 'lucide-react';
 import { CODE_SNIPPETS } from '../data/codeSnippets';
+import { DisplayDensity } from '../lib/themes';
 
 interface EditorPaneProps {
   code: string;
@@ -9,6 +10,8 @@ interface EditorPaneProps {
   fileName?: string;
   isFocused?: boolean;
   onToggleFocus?: () => void;
+  effectiveTheme?: 'light' | 'dark';
+  displayDensity?: DisplayDensity;
 }
 
 function EditorPane({
@@ -17,11 +20,17 @@ function EditorPane({
   fileName = 'script.py',
   isFocused,
   onToggleFocus,
+  effectiveTheme = 'dark',
+  displayDensity = 'balanced',
 }: EditorPaneProps) {
   const [copied, setCopied] = useState(false);
   const [selectedSnippetId, setSelectedSnippetId] = useState<string>('');
   const [confirmClear, setConfirmClear] = useState(false);
-  const [pendingSnippet, setPendingSnippet] = useState<{ id: string; title: string; code: string } | null>(null);
+  const [pendingSnippet, setPendingSnippet] = useState<{
+    id: string;
+    title: string;
+    code: string;
+  } | null>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileNameRef = useRef(fileName);
@@ -103,20 +112,23 @@ function EditorPane({
     return { lineCount: lines, charCount: code.length };
   }, [code]);
 
+  const editorFontSize =
+    displayDensity === 'compact' ? 13 : displayDensity === 'comfortable' ? 14.5 : 13.5;
+
   return (
-    <div className="h-full flex flex-col bg-[#0f172a]">
-      {/* Editor Sub-Header Toolbar */}
+    <div className="h-full flex flex-col bg-white dark:bg-slate-950">
+      {/* Editor Sub-Header Toolbar (Theme-aware & Proportional) */}
       <div
-        className="h-10 bg-[#1e293b] border-b border-slate-800 px-2.5 sm:px-3 flex items-center justify-between text-slate-300 shrink-0 select-none text-xs gap-2 overflow-x-auto scrollbar-none"
+        className="h-[var(--ui-subbar-h,42px)] bg-slate-50/95 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 px-3 flex items-center justify-between text-slate-700 dark:text-slate-300 shrink-0 select-none text-xs gap-2 overflow-x-auto scrollbar-none"
         dir="rtl"
       >
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="flex items-center gap-1.5 font-mono text-emerald-400 font-bold bg-slate-900/90 px-2 py-0.5 rounded-md border border-slate-700/80 text-[11px] max-w-[120px] sm:max-w-[180px] truncate">
-            <FileCode size={12} className="text-emerald-400 shrink-0" />
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <span className="flex items-center gap-1.5 font-mono text-amber-700 dark:text-amber-300 font-semibold text-xs max-w-[150px] sm:max-w-[210px] truncate">
+            <FileCode size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="truncate">{fileName}</span>
           </span>
-          <span className="text-[11px] text-slate-400 hidden lg:inline tabular-nums">
-            {lineCount} سطر · {charCount} حرف
+          <span className="text-xs text-slate-500 dark:text-slate-400 hidden lg:inline tabular-nums">
+            · {lineCount} سطر · {charCount} حرف
           </span>
         </div>
 
@@ -125,7 +137,7 @@ function EditorPane({
           <select
             value={selectedSnippetId}
             onChange={(e) => handleInsertSnippet(e.target.value)}
-            className="bg-slate-900 border border-slate-700 rounded-md text-[11px] text-slate-200 px-2 py-1 outline-none focus:border-amber-500 cursor-pointer max-w-[125px] sm:max-w-[185px] truncate"
+            className="h-8 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 px-2.5 outline-none focus:border-amber-500 cursor-pointer max-w-[140px] sm:max-w-[200px] truncate"
           >
             <option value="">نماذج وأكواد</option>
             {CODE_SNIPPETS.map((s) => (
@@ -135,42 +147,42 @@ function EditorPane({
             ))}
           </select>
 
-          <div className="h-4 w-px bg-slate-700 mx-0.5 shrink-0" />
+          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
           <button
             type="button"
             onClick={handleCopyCode}
-            className="px-2 py-1 hover:bg-slate-800 rounded-md text-slate-300 hover:text-white transition-colors flex items-center gap-1 text-[11px] shrink-0 whitespace-nowrap"
+            className="h-8 px-2.5 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center gap-1.5 text-xs shrink-0 whitespace-nowrap"
             title="نسخ الكود"
           >
-            {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+            {copied ? <Check size={14} className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={14} />}
             <span className="hidden md:inline">{copied ? 'تم النسخ' : 'نسخ'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleClearCode}
-            className={`px-2 py-1 rounded-md transition-colors flex items-center gap-1 text-[11px] shrink-0 whitespace-nowrap ${
+            className={`h-8 px-2 rounded-lg transition-colors flex items-center gap-1.5 text-xs shrink-0 whitespace-nowrap ${
               confirmClear
                 ? 'bg-rose-600 text-white font-bold'
-                : 'hover:bg-slate-800 text-slate-400 hover:text-rose-400'
+                : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
             }`}
             title="مسح الكود"
           >
-            <Trash2 size={13} />
+            <Trash2 size={14} />
             {confirmClear && <span>تأكيد المسح؟</span>}
           </button>
 
           {onToggleFocus && (
             <>
-              <div className="h-4 w-px bg-slate-700 mx-0.5 shrink-0" />
+              <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
               <button
                 type="button"
                 onClick={onToggleFocus}
-                className="p-1.5 hover:bg-amber-900/40 rounded-md text-amber-400/80 hover:text-amber-400 transition-colors shrink-0"
+                className="h-8 w-8 flex items-center justify-center hover:bg-amber-100/70 dark:hover:bg-amber-900/40 rounded-lg text-amber-700 dark:text-amber-400 transition-colors shrink-0"
                 title={isFocused ? 'خروج من وضع التركيز' : 'التركيز العميق'}
               >
-                {isFocused ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                {isFocused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
               </button>
             </>
           )}
@@ -180,7 +192,7 @@ function EditorPane({
       {/* Inline Snippet Replacement Confirmation Banner */}
       {pendingSnippet && (
         <div
-          className="px-3 py-2 bg-amber-950/90 border-b border-amber-700/60 text-amber-100 text-xs flex items-center justify-between gap-2"
+          className="px-3 py-2 bg-amber-50 dark:bg-amber-950/90 border-b border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-100 text-xs flex items-center justify-between gap-2"
           dir="rtl"
         >
           <span className="truncate">
@@ -193,14 +205,14 @@ function EditorPane({
                 onChange(pendingSnippet.code);
                 setPendingSnippet(null);
               }}
-              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-md font-bold text-[11px]"
+              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-md font-bold text-xs"
             >
               تأكيد الاستبدال
             </button>
             <button
               type="button"
               onClick={() => setPendingSnippet(null)}
-              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-md text-[11px]"
+              className="px-2.5 py-1 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 rounded-md text-xs"
             >
               إلغاء
             </button>
@@ -209,26 +221,27 @@ function EditorPane({
       )}
 
       {/* Scroll Progress Bar (Compositor-only scaleX) */}
-      <div className="h-0.5 w-full bg-slate-800 shrink-0 overflow-hidden" dir="ltr">
+      <div className="h-0.5 w-full bg-slate-200 dark:bg-slate-800 shrink-0 overflow-hidden" dir="ltr">
         <div
           ref={progressBarRef}
-          className="h-full w-full bg-emerald-500 origin-left transition-transform duration-150 ease-out will-change-transform"
+          className="h-full w-full bg-amber-600 dark:bg-amber-500 origin-left transition-transform duration-150 ease-out will-change-transform"
           style={{ transform: 'scaleX(0)' }}
         />
       </div>
 
-      {/* Main Monaco Editor */}
+      {/* Main Monaco Editor synced to active Light/Dark Theme */}
       <div className="flex-1 w-full relative">
         <Editor
           height="100%"
           defaultLanguage="python"
-          theme="vs-dark"
+          theme={effectiveTheme === 'dark' ? 'vs-dark' : 'vs'}
           value={code}
           onChange={onChange}
           onMount={handleEditorDidMount}
           options={{
             minimap: { enabled: false },
-            fontSize: 14,
+            fontSize: editorFontSize,
+            lineHeight: Math.round(editorFontSize * 1.55),
             fontFamily: "'JetBrains Mono', 'Courier New', monospace",
             padding: { top: 14, bottom: 14 },
             scrollBeyondLastLine: false,

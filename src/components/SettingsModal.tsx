@@ -35,6 +35,7 @@ interface SettingsModalProps {
   selectedModel: string;
   themeMode?: ThemeMode;
   onThemeChange?: (mode: ThemeMode) => void;
+  onOpenThemeStudio?: () => void;
 }
 
 export default function SettingsModal({
@@ -45,6 +46,7 @@ export default function SettingsModal({
   selectedModel,
   themeMode = 'system',
   onThemeChange,
+  onOpenThemeStudio,
 }: SettingsModalProps) {
   const [localSettings, setLocalSettings] = useState<AdvancedSettings>(settings);
   const [activeTab, setActiveTab] = useState<'persona' | 'parameters' | 'tools' | 'apiKey'>('persona');
@@ -107,20 +109,20 @@ export default function SettingsModal({
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150"
+        className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl overflow-hidden flex flex-col max-h-[86vh] animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 text-white flex items-center justify-between border-b border-slate-800">
+        <div className="px-5 py-3.5 bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
-              <Sliders size={19} />
+              <Sliders size={18} />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-100">
+              <h2 className="text-sm sm:text-base font-bold text-slate-100">
                 إعدادات التخصيص والمظهر
               </h2>
-              <p className="text-[12px] text-slate-400">
+              <p className="text-xs text-slate-400">
                 تخصيص التوجيه، المعايير، الأدوات، ومفتاح API
               </p>
             </div>
@@ -128,7 +130,7 @@ export default function SettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+            className="h-9 w-9 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
             aria-label="إغلاق"
           >
             <X size={18} />
@@ -137,12 +139,26 @@ export default function SettingsModal({
 
         {/* Theme Quick Bar */}
         {onThemeChange && (
-          <div className="px-6 py-2.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Palette size={14} className="text-amber-600 dark:text-amber-400" />
+              <Palette size={15} className="text-amber-600 dark:text-amber-400" />
               مظهر المنصة
             </span>
-            <ThemeToggle themeMode={themeMode} onThemeChange={onThemeChange} showLabels={true} />
+            <div className="flex items-center gap-2 flex-wrap">
+              <ThemeToggle themeMode={themeMode} onThemeChange={onThemeChange} showLabels={true} />
+              {onOpenThemeStudio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenThemeStudio();
+                  }}
+                  className="h-8 px-3 rounded-lg bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 dark:hover:bg-amber-900/70 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold transition-colors"
+                >
+                  كل الثيمات والعرض
+                </button>
+              )}
+            </div>
           </div>
         )}
 

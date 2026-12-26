@@ -15,6 +15,7 @@ import {
   Edit3,
   Music,
   MoreHorizontal,
+  Loader2,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
@@ -27,6 +28,7 @@ import {
   GeminiDraftingIndicator,
 } from './GeminiSparkle';
 import { findSurahByNameOrNumber, QURAN_SURAHS_META } from '../services/quranApiService';
+import { extractAudioFileName } from '../lib/smartStorage';
 import type { Message } from './ChatPane';
 
 const QuranAudioPlayer = lazy(() => import('./QuranAudioPlayer'));
@@ -172,6 +174,9 @@ interface ChatMessageItemProps {
   isQuranPlayerOpen: boolean;
   isCopied: boolean;
   isSpeaking: boolean;
+  isSpeechLoading: boolean;
+  isSpeechReady: boolean;
+  activeSpeechModel?: string;
   isCodeApplied: boolean;
   isMenuOpen: boolean;
   canDelete: boolean;
@@ -185,6 +190,7 @@ interface ChatMessageItemProps {
   onToggleMenu: (msgId: string) => void;
   onCloseMenu: () => void;
   onToggleSpeech: (msgId: string, content: string) => void;
+  onDownloadSpeech: (msgId: string, content: string) => void;
   onDownload: (msg: Message) => void;
   onEditUserMessage: (content: string) => void;
   onRegenerate: (msgId: string) => void;
@@ -201,6 +207,9 @@ function ChatMessageItem({
   isQuranPlayerOpen,
   isCopied,
   isSpeaking,
+  isSpeechLoading,
+  isSpeechReady,
+  activeSpeechModel,
   isCodeApplied,
   isMenuOpen,
   canDelete,
@@ -214,6 +223,7 @@ function ChatMessageItem({
   onToggleMenu,
   onCloseMenu,
   onToggleSpeech,
+  onDownloadSpeech,
   onDownload,
   onEditUserMessage,
   onRegenerate,
@@ -237,6 +247,11 @@ function ChatMessageItem({
         ? QURAN_SURAHS_META.find((s) => s.number === detectedSurahNum)?.name
         : undefined,
     [detectedSurahNum]
+  );
+
+  const audioFileName = useMemo(
+    () => (isSpeechReady || isSpeaking ? extractAudioFileName(msg.content) : ''),
+    [isSpeechReady, isSpeaking, msg.content]
   );
 
   const markdownComponents = useMemo(() => {
@@ -265,33 +280,33 @@ function ChatMessageItem({
             onRegisterDock(msg.id, el);
           }
         }}
-        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 sm:mt-1 border transition-colors duration-200 ${
+        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 border transition-colors duration-200 ${
           msg.role === 'user'
-            ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+            ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-900/60'
             : isSparkleAway
             ? 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-300/80 dark:border-sky-700/70 shadow-[0_0_10px_rgba(56,189,248,0.22)]'
             : isJustLanded
-            ? 'bg-gradient-to-br from-sky-50 via-indigo-50 to-amber-50 dark:from-slate-800 dark:to-slate-900 border-sky-300 dark:border-sky-600 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
-            : 'bg-gradient-to-br from-sky-50 via-indigo-50 to-purple-50 dark:from-slate-800 dark:via-slate-800 dark:to-slate-900 border-sky-200/70 dark:border-sky-800/60 shadow-2xs'
+            ? 'bg-gradient-to-br from-sky-50 via-indigo-50 to-amber-50 dark:from-slate-800 dark:to-slate-900 border-sky-300 dark:border-sky-600 shadow-[0_0_12px_rgba(56,189,248,0.3)]'
+            : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700'
         }`}
       >
         {msg.role === 'user' ? (
           <User size={15} />
         ) : isSparkleAway ? (
           <span
-            className="w-2 h-2 rounded-full bg-sky-400/60 dark:bg-sky-400/50 animate-ping"
+            className="w-1.5 h-1.5 rounded-full bg-sky-400/70"
             aria-hidden="true"
           />
         ) : (
-          <GeminiSparkleIcon size={16} className={isJustLanded ? 'gemini-dock-arrive' : ''} />
+          <GeminiSparkleIcon size={17} className={isJustLanded ? 'gemini-dock-arrive' : ''} />
         )}
       </div>
 
       <div
-        className={`w-full max-w-[94%] sm:max-w-[86%] min-w-0 break-words [overflow-wrap:anywhere] px-4 py-3 text-[13.5px] sm:text-[14.5px] leading-[1.85] group/msg ${
+        className={`min-w-0 break-words [overflow-wrap:anywhere] text-[length:var(--ui-chat-text,14.5px)] leading-[var(--ui-chat-leading,1.82)] group/msg ${
           msg.role === 'user'
-            ? 'bg-slate-100/90 dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 rounded-2xl rounded-tr-sm border border-slate-200/70 dark:border-slate-700/70'
-            : 'bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 rounded-2xl rounded-tl-sm border border-slate-200/80 dark:border-slate-800 shadow-2xs'
+            ? 'w-fit max-w-[84%] sm:max-w-[72%] px-4 py-2.5 bg-amber-50/90 dark:bg-amber-950/35 text-slate-900 dark:text-amber-50 rounded-2xl rounded-tr-sm border border-amber-200/70 dark:border-amber-900/50'
+            : 'flex-1 py-0.5 text-slate-800 dark:text-slate-100'
         }`}
       >
         {msg.role === 'user' ? (
@@ -410,23 +425,23 @@ function ChatMessageItem({
           </>
         )}
 
-        {/* Compact Message Action Toolbar */}
+        {/* Quiet Ghost Message Action Toolbar (Crisp h-8 text-xs controls) */}
         {msg.content !== '' && !isActivelyStreaming && (
           <div
-            className={`mt-2.5 pt-1.5 border-t flex items-center gap-1.5 flex-wrap text-[11px] relative ${
+            className={`mt-2.5 pt-1.5 flex items-center gap-1.5 flex-wrap text-xs relative ${
               msg.role === 'user'
-                ? 'border-slate-200/60 dark:border-slate-700/60 justify-end text-slate-500'
-                : 'border-slate-200/70 dark:border-slate-800/80 justify-start text-slate-500'
+                ? 'justify-end text-amber-800/80 dark:text-amber-300/80'
+                : 'border-t border-slate-100 dark:border-slate-800/80 justify-start text-slate-600 dark:text-slate-400'
             }`}
           >
             {detectedSurahNum && (
               <button
                 type="button"
                 onClick={() => onToggleQuranPlayer(msg.id)}
-                className="h-7 flex items-center gap-1.5 px-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900 border border-amber-200/90 dark:border-amber-800 text-amber-800 dark:text-amber-300 transition-colors font-bold whitespace-nowrap"
+                className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors font-semibold whitespace-nowrap"
                 title="فتح مشغل القرآن الكريم والاستماع للتلاوة الصوتية بالكامل"
               >
-                <Music size={12} className="text-amber-600 dark:text-amber-400" />
+                <Music size={13} className="text-amber-600 dark:text-amber-400" />
                 <span>
                   {isQuranPlayerOpen
                     ? 'إغلاق التلاوة'
@@ -438,30 +453,79 @@ function ChatMessageItem({
             <button
               type="button"
               onClick={() => onCopy(msg.id, msg.content)}
-              className="h-7 flex items-center gap-1 px-2.5 rounded-lg bg-slate-100/80 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors font-medium whitespace-nowrap"
+              className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors font-medium whitespace-nowrap"
               title="نسخ نص الرسالة"
             >
               {isCopied ? (
                 <>
-                  <Check size={12} className="text-emerald-500" />
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">تم النسخ</span>
+                  <Check size={13} className="text-emerald-500" />
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">تم</span>
                 </>
               ) : (
                 <>
-                  <Copy size={12} />
+                  <Copy size={13} />
                   <span>نسخ</span>
                 </>
               )}
             </button>
 
+            <button
+              type="button"
+              onClick={() => onToggleSpeech(msg.id, msg.content)}
+              className={`h-8 flex items-center gap-1.5 px-2.5 rounded-lg transition-colors font-medium whitespace-nowrap ${
+                isSpeaking
+                  ? 'bg-amber-100/90 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300'
+                  : isSpeechLoading
+                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+              title={
+                isSpeaking
+                  ? `إيقاف قراءة Gemini${activeSpeechModel ? ` (${activeSpeechModel})` : ''}`
+                  : isSpeechLoading
+                  ? 'جاري توليد الصوت عبر نماذج Gemini...'
+                  : 'استماع بصوت Gemini الذكي'
+              }
+            >
+              {isSpeechLoading ? (
+                <>
+                  <Loader2 size={13} className="animate-spin text-amber-600 dark:text-amber-400" />
+                  <span>تحضير...</span>
+                </>
+              ) : isSpeaking ? (
+                <>
+                  <VolumeX size={13} className="text-amber-600 dark:text-amber-400" />
+                  <span>إيقاف</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 size={13} />
+                  <span>استماع</span>
+                </>
+              )}
+            </button>
+
+            {(isSpeechReady || isSpeaking) && !isSpeechLoading && (
+              <button
+                type="button"
+                onClick={() => onDownloadSpeech(msg.id, msg.content)}
+                className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 transition-colors font-semibold whitespace-nowrap"
+                title={`تنزيل الصوت: ${audioFileName}`}
+                aria-label={`تنزيل الصوت: ${audioFileName}`}
+              >
+                <Download size={13} />
+                <span>تنزيل الصوت</span>
+              </button>
+            )}
+
             {hasCode && (
               <button
                 type="button"
                 onClick={() => onApplyCode(msg.id, msg.content)}
-                className="h-7 flex items-center gap-1 px-2.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 transition-colors font-semibold whitespace-nowrap"
+                className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition-colors font-semibold whitespace-nowrap"
                 title="نقل الكود إلى المحرر"
               >
-                <FileCode size={12} />
+                <FileCode size={13} />
                 <span>{isCodeApplied ? 'تم الوضع' : 'للمحرر'}</span>
               </button>
             )}
@@ -470,20 +534,20 @@ function ChatMessageItem({
               <button
                 type="button"
                 onClick={() => onToggleMenu(msg.id)}
-                className={`h-7 w-7 flex items-center justify-center rounded-lg transition-colors ${
+                className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors ${
                   isMenuOpen
                     ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white'
-                    : 'bg-slate-100/70 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300'
+                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
                 title="خيارات إضافية"
                 aria-expanded={isMenuOpen}
               >
-                <MoreHorizontal size={14} />
+                <MoreHorizontal size={15} />
               </button>
 
               {isMenuOpen && (
                 <div
-                  className={`absolute bottom-8 z-30 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 space-y-0.5 text-[11px] font-semibold animate-in fade-in zoom-in-95 duration-100 ${
+                  className={`absolute bottom-9 z-30 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 space-y-0.5 text-xs font-semibold animate-in fade-in zoom-in-95 duration-100 ${
                     msg.role === 'user' ? 'left-0' : 'right-0'
                   }`}
                 >
@@ -509,13 +573,36 @@ function ChatMessageItem({
                     }}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-right"
                   >
-                    {isSpeaking ? (
+                    {isSpeechLoading ? (
+                      <Loader2 size={12} className="animate-spin text-amber-600" />
+                    ) : isSpeaking ? (
                       <VolumeX size={12} className="text-amber-600" />
                     ) : (
                       <Volume2 size={12} />
                     )}
-                    <span>{isSpeaking ? 'إيقاف القراءة الصوتية' : 'قراءة صوتية'}</span>
+                    <span>
+                      {isSpeechLoading
+                        ? 'إلغاء تحضير الصوت'
+                        : isSpeaking
+                        ? 'إيقاف صوت Gemini'
+                        : 'قراءة بصوت Gemini'}
+                    </span>
                   </button>
+
+                  {(isSpeechReady || isSpeaking) && !isSpeechLoading && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCloseMenu();
+                        onDownloadSpeech(msg.id, msg.content);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors text-right"
+                      title={audioFileName}
+                    >
+                      <Download size={12} />
+                      <span>تنزيل الصوت (.wav)</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -526,7 +613,7 @@ function ChatMessageItem({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-right"
                   >
                     <Download size={12} />
-                    <span>حفظ كملف</span>
+                    <span>حفظ كملف نص/كود</span>
                   </button>
 
                   {msg.role === 'user' ? (

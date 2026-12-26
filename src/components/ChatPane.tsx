@@ -9,7 +9,12 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { sendChatMessageStream, AdvancedSettings, DEFAULT_SETTINGS } from '../services/geminiService';
+import {
+  sendChatMessageStream,
+  synthesizeGeminiSpeech,
+  AdvancedSettings,
+  DEFAULT_SETTINGS,
+} from '../services/geminiService';
 import ChatInputForm, { ExternalInputPayload } from './ChatInputForm';
 import ChatMessageItem, { extractCodeFromMarkdown } from './ChatMessageItem';
 import {
@@ -18,6 +23,18 @@ import {
   SparkleFlightCoords,
 } from './GeminiSparkle';
 import { findSurahByNameOrNumber, QURAN_SURAHS_META } from '../services/quranApiService';
+import {
+  STORAGE_KEYS,
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+  safeLocalStorageRemove,
+  persistOnPageExit,
+  extractAudioFileName,
+  getCachedAudioClip,
+  setCachedAudioClip,
+  getAllCachedAudioClipKeys,
+  removeCachedAudioClipByPrefix,
+} from '../lib/smartStorage';
 
 export interface GroundingChunk {
   web?: {
@@ -152,9 +169,22 @@ function ChatPane({
   // Advanced Message Action States
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [loadingSpeechMsgId, setLoadingSpeechMsgId] = useState<string | null>(null);
+  const [readySpeechKeys, setReadySpeechKeys] = useState<Record<string, boolean>>({});
+  const [activeSpeechModel, setActiveSpeechModel] = useState<string | null>(null);
+  const [speechError, setSpeechError] = useState<string | null>(null);
   const [appliedCodeMsgId, setAppliedCodeMsgId] = useState<string | null>(null);
   const [activeQuranPlayerMsgIds, setActiveQuranPlayerMsgIds] = useState<Record<string, boolean>>({});
   const [openMenuMsgId, setOpenMenuMsgId] = useState<string | null>(null);
+
+  // Gemini-only TTS audio player refs & smart cache (memory + IndexedDB)
+  const speechAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speechAbortRef = useRef<AbortController | null>(null);
+  const speechCacheRef = useRef<
+    Map<string, { blobUrl: string; blob: Blob; model: string; voice: string; title: string }>
+  >(new Map());
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoredScrollSessionRef = useRef<string | null>(null);
 
   // Refs for stable callbacks (keeps React.memo effective on ChatMessageItem & ChatInputForm)
   const activeSession = sessions.find((s) => s.id === activeSessionId) || sessions[0];
@@ -178,9 +208,11 @@ function ChatPane({
     images,
     settings,
     messages,
+    sessions,
     activeSessionId,
     isLoading,
     speakingMsgId,
+    loadingSpeechMsgId,
     onUpdateCode,
     onCreateFile,
     onRunCode,
@@ -194,9 +226,11 @@ function ChatPane({
     images,
     settings,
     messages,
+    sessions,
     activeSessionId,
     isLoading,
     speakingMsgId,
+    loadingSpeechMsgId,
     onUpdateCode,
     onCreateFile,
     onRunCode,
@@ -240,9 +274,53 @@ function ChatPane({
     };
   }, [openMenuMsgId]);
 
+  // Hydrate prepared audio clip keys from IndexedDB so Download buttons appear immediately after reload
+  useEffect(() => {
+    let active = true;
+    getAllCachedAudioClipKeys().then((keys) => {
+      if (!active || keys.length === 0) return;
+      const map: Record<string, boolean> = {};
+      for (const k of keys) map[k] = true;
+      setReadySpeechKeys((prev) => ({ ...map, ...prev }));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Restore saved scroll position once per session load/switch
   useLayoutEffect(() => {
     const container = messagesContainerRef.current;
-    if (container) {
+    if (!container || isLoading) return;
+    if (restoredScrollSessionRef.current === activeSessionId) return;
+    restoredScrollSessionRef.current = activeSessionId;
+
+    const savedScroll = safeLocalStorageGet(`${STORAGE_KEYS.CHAT_SCROLL_PREFIX}${activeSessionId}`);
+    if (savedScroll !== null) {
+      const parsed = Number(savedScroll);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        container.scrollTop = Math.min(parsed, Math.max(0, container.scrollHeight - container.clientHeight));
+        return;
+      }
+    }
+    container.scrollTop = container.scrollHeight;
+  }, [activeSessionId, isLoading]);
+
+  // Save scroll position per session (debounced + flushed on page exit)
+  const handleMessagesScroll = useCallback(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    const sid = latestStateRef.current.activeSessionId;
+    scrollSaveTimerRef.current = setTimeout(() => {
+      safeLocalStorageSet(`${STORAGE_KEYS.CHAT_SCROLL_PREFIX}${sid}`, String(Math.round(container.scrollTop)));
+      scrollSaveTimerRef.current = null;
+    }, 250);
+  }, []);
+
+  useLayoutEffect(() => {
+    const container = messagesContainerRef.current;
+    if (container && restoredScrollSessionRef.current === activeSessionId) {
       const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
       if (distanceFromBottom < 220 || isLoading) {
         container.scrollTop = container.scrollHeight;
@@ -332,19 +410,43 @@ function ChatPane({
     []
   );
 
-  // Debounced LocalStorage sync (prevents main-thread stalls on rapid updates)
+  // Debounced quota-safe LocalStorage sync + immediate flush on tab hide/close
+  const flushSessions = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    try {
+      safeLocalStorageSet('gemini-lab-chat-sessions', JSON.stringify(latestStateRef.current.sessions));
+      safeLocalStorageSet('gemini-lab-active-session', latestStateRef.current.activeSessionId);
+    } catch {}
+    const container = messagesContainerRef.current;
+    if (container) {
+      safeLocalStorageSet(
+        `${STORAGE_KEYS.CHAT_SCROLL_PREFIX}${latestStateRef.current.activeSessionId}`,
+        String(Math.round(container.scrollTop))
+      );
+    }
+  }, []);
+
   useEffect(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       try {
-        localStorage.setItem('gemini-lab-chat-sessions', JSON.stringify(sessions));
-        localStorage.setItem('gemini-lab-active-session', activeSessionId);
+        safeLocalStorageSet('gemini-lab-chat-sessions', JSON.stringify(sessions));
+        safeLocalStorageSet('gemini-lab-active-session', activeSessionId);
       } catch {}
-    }, 400);
+      saveTimerRef.current = null;
+    }, 350);
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
     };
   }, [sessions, activeSessionId]);
+
+  useEffect(() => persistOnPageExit(flushSessions), [flushSessions]);
 
   // Message Action Callbacks (all memoized for ChatMessageItem)
   const handleToggleQuranPlayer = useCallback((msgId: string) => {
@@ -357,22 +459,198 @@ function ChatPane({
     setTimeout(() => setCopiedMsgId((curr) => (curr === msgId ? null : curr)), 2000);
   }, []);
 
-  const handleToggleSpeech = useCallback((msgId: string, text: string) => {
-    if (!('speechSynthesis' in window)) return;
-    if (latestStateRef.current.speakingMsgId === msgId) {
-      window.speechSynthesis.cancel();
-      setSpeakingMsgId(null);
-      return;
+  const stopGeminiSpeech = useCallback(() => {
+    if (speechAbortRef.current) {
+      speechAbortRef.current.abort();
+      speechAbortRef.current = null;
     }
-    window.speechSynthesis.cancel();
-    const cleanText = text.replace(/```[\s\S]*?```/g, ' كود برمجي ').replace(/[#*`_]/g, '');
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = 'ar-SA';
-    utterance.rate = 1.0;
-    utterance.onend = () => setSpeakingMsgId(null);
-    utterance.onerror = () => setSpeakingMsgId(null);
-    setSpeakingMsgId(msgId);
-    window.speechSynthesis.speak(utterance);
+    if (speechAudioRef.current) {
+      try {
+        speechAudioRef.current.pause();
+        speechAudioRef.current.currentTime = 0;
+      } catch {}
+      speechAudioRef.current = null;
+    }
+    setSpeakingMsgId(null);
+    setLoadingSpeechMsgId(null);
+    setActiveSpeechModel(null);
+  }, []);
+
+  useEffect(() => {
+    const cache = speechCacheRef.current;
+    return () => {
+      if (speechAbortRef.current) speechAbortRef.current.abort();
+      if (speechAudioRef.current) {
+        speechAudioRef.current.pause();
+        speechAudioRef.current = null;
+      }
+      cache.forEach((entry) => {
+        try {
+          URL.revokeObjectURL(entry.blobUrl);
+        } catch {}
+      });
+      cache.clear();
+    };
+  }, []);
+
+  const handleToggleSpeech = useCallback(
+    async (msgId: string, text: string) => {
+      setSpeechError(null);
+
+      // Toggle off if this message is currently playing or loading
+      if (
+        latestStateRef.current.speakingMsgId === msgId ||
+        latestStateRef.current.loadingSpeechMsgId === msgId
+      ) {
+        stopGeminiSpeech();
+        return;
+      }
+
+      stopGeminiSpeech();
+
+      const cacheKey = `${msgId}:${text.length}`;
+      const playBlobUrl = async (blobUrl: string, model: string) => {
+        const audio = new Audio(blobUrl);
+        audio.preload = 'auto';
+        speechAudioRef.current = audio;
+        setActiveSpeechModel(model);
+        setLoadingSpeechMsgId(null);
+        setSpeakingMsgId(msgId);
+
+        audio.onended = () => {
+          if (speechAudioRef.current === audio) {
+            speechAudioRef.current = null;
+          }
+          setSpeakingMsgId((curr) => (curr === msgId ? null : curr));
+          setActiveSpeechModel(null);
+        };
+        audio.onerror = () => {
+          if (speechAudioRef.current === audio) {
+            speechAudioRef.current = null;
+          }
+          setSpeakingMsgId((curr) => (curr === msgId ? null : curr));
+          setActiveSpeechModel(null);
+          setSpeechError('تعذر تشغيل المقطع الصوتي في المتصفح.');
+        };
+
+        try {
+          await audio.play();
+        } catch (playErr: any) {
+          if (speechAudioRef.current === audio) {
+            speechAudioRef.current = null;
+          }
+          setSpeakingMsgId((curr) => (curr === msgId ? null : curr));
+          setActiveSpeechModel(null);
+          setSpeechError(playErr?.message || 'اضغط مجدداً للسماح للمتصفح بتشغيل الصوت.');
+        }
+      };
+
+      // 1. Check in-memory cache first
+      const cached = speechCacheRef.current.get(cacheKey);
+      if (cached) {
+        setReadySpeechKeys((prev) => (prev[cacheKey] ? prev : { ...prev, [cacheKey]: true }));
+        await playBlobUrl(cached.blobUrl, cached.model);
+        return;
+      }
+
+      // 2. Check IndexedDB persistent cache (survives page reloads)
+      const controller = new AbortController();
+      speechAbortRef.current = controller;
+      setLoadingSpeechMsgId(msgId);
+
+      const persisted = await getCachedAudioClip(cacheKey);
+      if (controller.signal.aborted) return;
+      if (persisted && persisted.blob instanceof Blob) {
+        const blobUrl = URL.createObjectURL(persisted.blob);
+        speechCacheRef.current.set(cacheKey, {
+          blobUrl,
+          blob: persisted.blob,
+          model: persisted.model,
+          voice: persisted.voice,
+          title: persisted.title || extractAudioFileName(text),
+        });
+        setReadySpeechKeys((prev) => (prev[cacheKey] ? prev : { ...prev, [cacheKey]: true }));
+        speechAbortRef.current = null;
+        await playBlobUrl(blobUrl, persisted.model);
+        return;
+      }
+
+      // 3. Otherwise generate fresh audio via ordered Gemini TTS models
+      try {
+        const { blobUrl, blob, model, voice } = await synthesizeGeminiSpeech(
+          text,
+          'Kore',
+          controller.signal
+        );
+        if (controller.signal.aborted) {
+          URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        const title = extractAudioFileName(text);
+        speechAbortRef.current = null;
+        speechCacheRef.current.set(cacheKey, { blobUrl, blob, model, voice, title });
+        setReadySpeechKeys((prev) => ({ ...prev, [cacheKey]: true }));
+        // Save persistently in IndexedDB (LRU bounded)
+        setCachedAudioClip(cacheKey, { blob, model, voice, title }).catch(() => {});
+        await playBlobUrl(blobUrl, model);
+      } catch (err: any) {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        speechAbortRef.current = null;
+        setLoadingSpeechMsgId((curr) => (curr === msgId ? null : curr));
+        setSpeechError(err?.message || 'تعذر توليد الصوت عبر نماذج Gemini الصوتية حالياً.');
+      }
+    },
+    [stopGeminiSpeech]
+  );
+
+  const handleDownloadSpeech = useCallback(async (msgId: string, text: string) => {
+    const cacheKey = `${msgId}:${text.length}`;
+    const fileName = extractAudioFileName(text);
+
+    try {
+      let cached = speechCacheRef.current.get(cacheKey);
+      let urlToUse = cached?.blobUrl || '';
+      let shouldRevoke = false;
+
+      if (!urlToUse) {
+        const persisted = await getCachedAudioClip(cacheKey);
+        if (persisted?.blob instanceof Blob) {
+          urlToUse = URL.createObjectURL(persisted.blob);
+          speechCacheRef.current.set(cacheKey, {
+            blobUrl: urlToUse,
+            blob: persisted.blob,
+            model: persisted.model,
+            voice: persisted.voice,
+            title: persisted.title || fileName,
+          });
+          cached = speechCacheRef.current.get(cacheKey);
+        }
+      }
+
+      if (!urlToUse) {
+        setSpeechError('اضغط "استماع" أولاً لتحضير المقطع الصوتي قبل تنزيله.');
+        return;
+      }
+
+      // If cached blob is present, create a dedicated short-lived link so browsers always honor the filename
+      if (cached?.blob) {
+        urlToUse = URL.createObjectURL(cached.blob);
+        shouldRevoke = true;
+      }
+
+      const a = document.createElement('a');
+      a.href = urlToUse;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      if (shouldRevoke) {
+        setTimeout(() => URL.revokeObjectURL(urlToUse), 1500);
+      }
+    } catch {
+      setSpeechError('تعذر تنزيل المقطع الصوتي في المتصفح.');
+    }
   }, []);
 
   const handleApplyCodeToEditor = useCallback((msgId: string, text: string) => {
@@ -411,6 +689,14 @@ function ChatPane({
   const handleDeleteSingleMessage = useCallback(
     (msgId: string) => {
       updateActiveSessionMessages((prev) => prev.filter((m) => m.id !== msgId));
+      removeCachedAudioClipByPrefix(`${msgId}:`).catch(() => {});
+      setReadySpeechKeys((prev) => {
+        const next = { ...prev };
+        for (const k of Object.keys(next)) {
+          if (k.startsWith(`${msgId}:`)) delete next[k];
+        }
+        return next;
+      });
     },
     [updateActiveSessionMessages]
   );
@@ -560,6 +846,8 @@ function ChatPane({
     }
 
     const updated = sessions.filter((s) => s.id !== sessionId);
+    safeLocalStorageRemove(`${STORAGE_KEYS.DRAFT_PREFIX}${sessionId}`);
+    safeLocalStorageRemove(`${STORAGE_KEYS.CHAT_SCROLL_PREFIX}${sessionId}`);
     setSessions(updated);
     if (activeSessionId === sessionId) {
       setActiveSessionId(updated[0].id);
@@ -572,6 +860,10 @@ function ChatPane({
       setTimeout(() => setConfirmClearHistory(false), 4000);
       return;
     }
+    sessions.forEach((s) => {
+      safeLocalStorageRemove(`${STORAGE_KEYS.DRAFT_PREFIX}${s.id}`);
+      safeLocalStorageRemove(`${STORAGE_KEYS.CHAT_SCROLL_PREFIX}${s.id}`);
+    });
     const newSession: ChatSession = {
       id: 'session_' + Date.now(),
       title: 'محادثة جديدة',
@@ -857,73 +1149,51 @@ ${cappedOutput}
 
   return (
     <div
-      className="flex flex-col h-full bg-white/95 dark:bg-slate-900/95 justify-between relative"
+      className="flex flex-col flex-1 h-full min-h-0 w-full overflow-hidden bg-white/95 dark:bg-slate-900/95 relative"
       dir="rtl"
     >
-      {/* Sub-Header: Sessions & Contemplative Focus Mode */}
+      {/* Balanced Session & Focus Row */}
       <div
-        className="px-2.5 sm:px-3 py-1.5 bg-slate-50/90 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 gap-2 overflow-x-auto scrollbar-none shrink-0 z-20"
+        className="h-[var(--ui-subbar-h,42px)] px-3 sm:px-4 bg-white dark:bg-slate-900 border-b border-slate-200/70 dark:border-slate-800/90 flex items-center justify-between text-xs text-slate-700 dark:text-slate-200 gap-2 shrink-0 z-20"
         dir="rtl"
       >
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setIsHistoryOpen(!isHistoryOpen)}
-            className="h-7 flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-amber-400 text-slate-800 dark:text-slate-200 px-2.5 rounded-lg transition-colors font-bold hover:bg-amber-50/40 dark:hover:bg-slate-700 text-[11px] whitespace-nowrap"
-            title="عرض سجل المحادثات والذاكرة"
+            className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-colors font-semibold text-xs sm:text-[13px] whitespace-nowrap min-w-0"
+            title="عرض سجل المحادثات"
           >
-            <History size={12} className="text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="truncate max-w-[95px] sm:max-w-[160px]">
+            <History size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="truncate max-w-[165px] sm:max-w-[260px]">
               {activeSession?.title || 'المحادثات'}
             </span>
             <ChevronDown
-              size={11}
+              size={13}
               className={`text-slate-400 transition-transform shrink-0 ${
                 isHistoryOpen ? 'rotate-180' : ''
               }`}
             />
           </button>
 
+          <span className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" aria-hidden="true" />
+
           <button
             type="button"
             onClick={handleCreateNewChat}
-            className="h-7 flex items-center gap-1 bg-amber-600 hover:bg-amber-700 text-white px-2.5 rounded-lg transition-colors font-bold text-[11px] whitespace-nowrap"
-            title="بدء محادثة جديدة وحفظ الحالية تلقائياً"
+            className="h-8 flex items-center gap-1 px-2.5 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors font-bold text-xs whitespace-nowrap shrink-0"
+            title="بدء محادثة جديدة"
           >
-            <Plus size={12} />
+            <Plus size={14} />
             <span>جديدة</span>
           </button>
-
-          {onToggleFocus && (
-            <button
-              type="button"
-              onClick={onToggleFocus}
-              className={`h-7 flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-bold transition-colors border whitespace-nowrap ${
-                isFocused
-                  ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
-                  : 'bg-white dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-200 border-slate-200 dark:border-slate-700'
-              }`}
-              title={
-                isFocused
-                  ? 'إنهاء وضع التدبر والعودة لتخطيط العمل'
-                  : 'تفعيل وضع التدبر الهادئ (إخفاء كل المشتتات)'
-              }
-            >
-              {isFocused ? (
-                <Minimize2 size={11} />
-              ) : (
-                <Maximize2 size={11} className="text-amber-600 dark:text-amber-400" />
-              )}
-              <span>{isFocused ? 'إنهاء التدبر' : 'وضع التدبر'}</span>
-            </button>
-          )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 text-[11px]">
+        <div className="flex items-center gap-2 shrink-0 text-xs">
           {isFocused && (
             <span
-              className="text-slate-500 dark:text-slate-400 font-mono font-medium max-w-[140px] sm:max-w-[200px] truncate"
-              title="النموذج المعتمد حالياً"
+              className="hidden sm:inline text-slate-500 dark:text-slate-400 font-mono max-w-[180px] truncate"
+              title="النموذج النشط"
               dir="ltr"
             >
               {selectedModel}
@@ -934,12 +1204,27 @@ ${cappedOutput}
               {returningFlight ? 'اكتمل' : 'يكتب الآن'}
             </span>
           )}
+          {onToggleFocus && (
+            <button
+              type="button"
+              onClick={onToggleFocus}
+              className={`h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                isFocused
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={isFocused ? 'إنهاء وضع التدبر' : 'وضع التدبر الهادئ'}
+            >
+              {isFocused ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              <span>{isFocused ? 'إنهاء' : 'تدبر'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* History Sessions Drawer Dropdown */}
       {isHistoryOpen && (
-        <div className="absolute top-[42px] right-2.5 left-2.5 z-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="absolute top-[46px] right-2.5 left-2.5 z-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
           <div className="p-3 bg-slate-900 dark:bg-slate-950 text-white flex justify-between items-center text-xs font-bold border-b border-slate-800">
             <span className="flex items-center gap-1.5 tabular-nums">
               <History size={14} className="text-amber-400" />
@@ -948,16 +1233,16 @@ ${cappedOutput}
             <button
               type="button"
               onClick={handleClearAllSessions}
-              className={`text-[11px] font-medium flex items-center gap-1 transition-colors px-2 py-0.5 rounded ${
+              className={`text-xs font-medium flex items-center gap-1 transition-colors px-2.5 py-1 rounded-lg ${
                 confirmClearHistory ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-red-400'
               }`}
             >
-              <Trash2 size={12} />
+              <Trash2 size={13} />
               {confirmClearHistory ? 'تأكيد المسح النهائي؟' : 'مسح السجل بالكامل'}
             </button>
           </div>
 
-          <div className="max-h-60 overflow-y-auto p-2 space-y-1">
+          <div className="max-h-72 overflow-y-auto p-2 space-y-1.5">
             {sessions.map((sess) => (
               <div
                 key={sess.id}
@@ -965,15 +1250,15 @@ ${cappedOutput}
                   setActiveSessionId(sess.id);
                   setIsHistoryOpen(false);
                 }}
-                className={`p-2.5 rounded-lg border text-xs cursor-pointer flex items-center justify-between transition-colors ${
+                className={`p-2.5 rounded-xl border text-xs sm:text-[13px] cursor-pointer flex items-center justify-between transition-colors ${
                   sess.id === activeSessionId
                     ? 'bg-amber-50/80 dark:bg-slate-800 border-amber-300 dark:border-amber-700 font-bold text-amber-900 dark:text-amber-200'
                     : 'bg-white dark:bg-slate-800/80 border-slate-100 dark:border-slate-700/60 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-2 overflow-hidden">
+                <div className="flex items-center gap-2.5 overflow-hidden">
                   <MessageSquarePlus
-                    size={14}
+                    size={15}
                     className={
                       sess.id === activeSessionId
                         ? 'text-amber-600 dark:text-amber-400 shrink-0'
@@ -982,8 +1267,8 @@ ${cappedOutput}
                   />
                   <div className="truncate">
                     <p className="truncate font-semibold">{sess.title}</p>
-                    <p className="text-[10px] text-slate-400 font-normal flex items-center gap-1 mt-0.5 tabular-nums">
-                      <Clock size={10} />
+                    <p className="text-[11px] text-slate-400 font-normal flex items-center gap-1 mt-0.5 tabular-nums">
+                      <Clock size={11} />
                       {new Date(sess.updatedAt).toLocaleTimeString('ar-EG', {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -996,10 +1281,10 @@ ${cappedOutput}
                 <button
                   type="button"
                   onClick={(e) => handleDeleteSession(sess.id, e)}
-                  className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 rounded transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg transition-colors"
                   title="حذف المحادثة"
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={14} />
                 </button>
               </div>
             ))}
@@ -1012,11 +1297,33 @@ ${cappedOutput}
         <SparkleReturnFlight flight={returningFlight} onComplete={handleFlightComplete} />
       )}
 
+      {speechError && (
+        <div
+          role="alert"
+          dir="rtl"
+          className="mx-3 sm:mx-5 mt-2 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2 shrink-0"
+        >
+          <span>{speechError}</span>
+          <button
+            type="button"
+            onClick={() => setSpeechError(null)}
+            className="px-2 py-0.5 rounded-md hover:bg-rose-100 dark:hover:bg-rose-900 text-rose-800 dark:text-rose-200 shrink-0"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
+
       {/* Messages Scroll View */}
-      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 sm:py-6">
-        <div className={`space-y-5 sm:space-y-6 ${isFocused ? 'max-w-3xl mx-auto' : 'w-full'}`}>
+      <div
+        ref={messagesContainerRef}
+        onScroll={handleMessagesScroll}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 py-4 sm:py-6"
+      >
+        <div className="space-y-6 max-w-3xl mx-auto">
           {visibleMessages.map((msg) => {
             const isActivelyStreaming = isLoading && msg.id === streamingMessageId;
+            const speechCacheKey = `${msg.id}:${msg.content.length}`;
             return (
               <ChatMessageItem
                 key={msg.id}
@@ -1029,6 +1336,9 @@ ${cappedOutput}
                 isQuranPlayerOpen={Boolean(activeQuranPlayerMsgIds[msg.id])}
                 isCopied={copiedMsgId === msg.id}
                 isSpeaking={speakingMsgId === msg.id}
+                isSpeechLoading={loadingSpeechMsgId === msg.id}
+                isSpeechReady={Boolean(readySpeechKeys[speechCacheKey])}
+                activeSpeechModel={speakingMsgId === msg.id ? activeSpeechModel || undefined : undefined}
                 isCodeApplied={appliedCodeMsgId === msg.id}
                 isMenuOpen={openMenuMsgId === msg.id}
                 canDelete={messages.length > 1}
@@ -1042,6 +1352,7 @@ ${cappedOutput}
                 onToggleMenu={handleToggleMenu}
                 onCloseMenu={handleCloseMenu}
                 onToggleSpeech={handleToggleSpeech}
+                onDownloadSpeech={handleDownloadSpeech}
                 onDownload={handleDownloadMessage}
                 onEditUserMessage={handleEditUserMessage}
                 onRegenerate={handleRegenerateMessage}
@@ -1051,18 +1362,18 @@ ${cappedOutput}
           })}
 
           {messages.length <= 1 && !isLoading && (
-            <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2" dir="rtl">
+            <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5" dir="rtl">
               {QUICK_START_PROMPTS.map((promptText, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => handleSendMessage(promptText, [])}
-                  className="text-right px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-amber-400 dark:hover:border-amber-600 hover:bg-amber-50/40 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors flex items-center justify-between gap-2 group"
+                  className="text-right px-4 py-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-amber-400 dark:hover:border-amber-600 hover:bg-amber-50/40 dark:hover:bg-slate-800 text-xs sm:text-[13px] font-medium text-slate-700 dark:text-slate-200 transition-colors flex items-center justify-between gap-2 group"
                 >
                   <span className="truncate">{promptText}</span>
                   <GeminiSparkleIcon
-                    size={13}
-                    className="opacity-60 group-hover:opacity-100 shrink-0 transition-opacity"
+                    size={14}
+                    className="opacity-65 group-hover:opacity-100 shrink-0 transition-opacity"
                   />
                 </button>
               ))}
@@ -1080,6 +1391,7 @@ ${cappedOutput}
         onStopStreaming={handleStopStreaming}
         onOpenSmartFetcher={onOpenSmartFetcher}
         externalInput={externalInput}
+        draftKey={`${STORAGE_KEYS.DRAFT_PREFIX}${activeSessionId}`}
       />
     </div>
   );

@@ -121,12 +121,10 @@ function OutputPane({
 
   if (!output && (!images || images.length === 0)) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 font-sans text-xs bg-slate-50/70 dark:bg-slate-900/60 p-6 text-center select-none">
-        <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-slate-800 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-3 shadow-2xs border border-amber-200/70 dark:border-slate-700">
-          <Terminal size={22} />
-        </div>
+      <div className="h-full flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 font-sans text-xs bg-white dark:bg-slate-900/60 p-6 text-center select-none">
+        <Terminal size={24} className="text-amber-600/70 dark:text-amber-400/70 mb-3" />
         <h3 className="font-bold text-sm text-slate-700 dark:text-slate-200 mb-1">
-          جاهز لتنفيذ الأكواد والبرامج
+          جاهز لتنفيذ المخطوطات
         </h3>
         <p className="text-[12px] text-slate-500 dark:text-slate-400 max-w-xs leading-relaxed">
           اضغط زر <span className="font-bold text-emerald-600 dark:text-emerald-400">«تشغيل المخطوطة»</span> لتنفيذ الكود وإظهار النتائج والرسوم البيانية هنا.
@@ -138,15 +136,15 @@ function OutputPane({
   return (
     <div className="h-full flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100" dir="rtl">
       {/* Output Header Controls */}
-      <div className="h-10 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 flex items-center justify-between shrink-0 text-xs select-none gap-2">
+      <div className="h-[var(--ui-subbar-h,42px)] border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 flex items-center justify-between shrink-0 text-xs select-none gap-2">
         <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
           <button
             type="button"
             onClick={() => setActiveTab('all')}
-            className={`px-2.5 py-1 rounded-lg transition-colors text-[11px] font-semibold whitespace-nowrap ${
+            className={`h-8 px-2.5 rounded-lg transition-colors text-xs font-semibold whitespace-nowrap flex items-center ${
               activeTab === 'all'
                 ? 'bg-amber-50 dark:bg-slate-800 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-slate-700'
-                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             الكل ({output ? 1 : 0} نص · {images.length} صورة)
@@ -156,13 +154,13 @@ function OutputPane({
             <button
               type="button"
               onClick={() => setActiveTab('console')}
-              className={`px-2.5 py-1 rounded-lg transition-colors text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap ${
+              className={`h-8 px-2.5 rounded-lg transition-colors text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'console'
                   ? 'bg-amber-50 dark:bg-slate-800 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-slate-700'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <Terminal size={12} />
+              <Terminal size={13} />
               <span>النصوص</span>
             </button>
           )}
@@ -171,13 +169,13 @@ function OutputPane({
             <button
               type="button"
               onClick={() => setActiveTab('images')}
-              className={`px-2.5 py-1 rounded-lg transition-colors text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap ${
+              className={`h-8 px-2.5 rounded-lg transition-colors text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'images'
                   ? 'bg-amber-50 dark:bg-slate-800 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-slate-700'
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <ImageIcon size={12} />
+              <ImageIcon size={13} />
               <span className="tabular-nums">الرسومات ({images.length})</span>
             </button>
           )}
@@ -191,7 +189,7 @@ function OutputPane({
                   handleRunDebugAnalysis();
                 }
               }}
-              className={`px-2.5 py-1 rounded-lg transition-all text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap ${
+              className={`h-8 px-2.5 rounded-lg transition-all text-xs font-bold flex items-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'debug'
                   ? 'bg-rose-600 text-white shadow-2xs'
                   : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900'
@@ -205,7 +203,7 @@ function OutputPane({
 
         <div className="flex items-center gap-2 shrink-0">
           {executionTimeMs !== undefined && executionTimeMs !== null && (
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums hidden sm:inline">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums hidden sm:inline">
               {executionTimeMs}ms
             </span>
           )}
@@ -214,10 +212,10 @@ function OutputPane({
             <button
               type="button"
               onClick={handleCopyOutput}
-              className="flex items-center gap-1 px-2 py-1 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-[11px]"
+              className="h-8 flex items-center gap-1.5 px-2.5 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-xs"
               title="نسخ مخرجات النص"
             >
-              {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+              {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
               <span>{copied ? 'تم النسخ' : 'نسخ'}</span>
             </button>
           )}
@@ -444,7 +442,7 @@ function OutputPane({
                   <img
                     src={img}
                     alt={`رسم بياني ${i + 1}`}
-                    className="w-full h-auto max-h-[450px] object-contain transition-transform duration-200 group-hover:scale-[1.01]"
+                    className="w-full h-auto max-h-[340px] object-contain transition-transform duration-200 group-hover:scale-[1.01]"
                   />
                   <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold gap-1.5 backdrop-blur-[1px]">
                     <Maximize2 size={16} />

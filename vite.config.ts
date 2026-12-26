@@ -14,7 +14,7 @@ export default defineConfig(() => {
         injectRegister: false,
         manifest: false,
         workbox: {
-          cacheId: 'mihrab-quran-v3',
+          cacheId: 'mihrab-quran-v4',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
@@ -23,7 +23,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['assets/aistudio/**'],
+          globIgnores: ['assets/aistudio/**', 'pwa-screenshot-*.png'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

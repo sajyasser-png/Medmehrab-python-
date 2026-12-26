@@ -8,6 +8,248 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================================
+   Smart Adaptive Display Density Tokens
+   ============================================================================ */
+:root,
+:root[data-density="balanced"] {
+  --ui-header-h: 54px;
+  --ui-subbar-h: 42px;
+  --ui-chat-text: 14.5px;
+  --ui-chat-leading: 1.82;
+  --ui-btn-h: 34px;
+  --ui-input-h: 46px;
+}
+
+:root[data-density="compact"] {
+  --ui-header-h: 48px;
+  --ui-subbar-h: 38px;
+  --ui-chat-text: 13.75px;
+  --ui-chat-leading: 1.72;
+  --ui-btn-h: 30px;
+  --ui-input-h: 42px;
+}
+
+:root[data-density="comfortable"] {
+  --ui-header-h: 58px;
+  --ui-subbar-h: 46px;
+  --ui-chat-text: 15.75px;
+  --ui-chat-leading: 1.9;
+  --ui-btn-h: 38px;
+  --ui-input-h: 50px;
+}
+
+/* ============================================================================
+   Curated Multi-Theme Palette Tokens (Tailwind v4 semantic CSS variable overrides)
+   Every Light & Dark theme preserves >= 4.5:1 WCAG AA contrast
+   ============================================================================ */
+
+/* 1. الرقّ المذهّب (Golden Parchment - Classic Heritage Light) */
+:root[data-theme="parchment"] {
+  --color-slate-50: #fcfaf4;
+  --color-slate-100: #f4efe3;
+  --color-slate-200: #e7decb;
+  --color-slate-300: #d1c4aa;
+  --color-slate-400: #8c7f6a;
+  --color-slate-500: #665b4a;
+  --color-slate-600: #4c4235;
+  --color-slate-700: #362e24;
+  --color-slate-800: #241e17;
+  --color-slate-900: #17130e;
+  --color-slate-950: #0e0b08;
+}
+
+/* 2. حدائق الأندلس (Andalusian Emerald - Light) */
+:root[data-theme="andalus"] {
+  --color-slate-50: #f4faf7;
+  --color-slate-100: #e6f2ec;
+  --color-slate-200: #cce2d7;
+  --color-slate-300: #a6cbb9;
+  --color-slate-400: #5c8372;
+  --color-slate-500: #3f6655;
+  --color-slate-600: #2c4e3f;
+  --color-slate-700: #1e392e;
+  --color-slate-800: #132820;
+  --color-slate-900: #0c1b15;
+  --color-slate-950: #07120e;
+
+  --color-amber-50: #ecfdf5;
+  --color-amber-100: #d1fae5;
+  --color-amber-200: #a7f3d0;
+  --color-amber-300: #6ee7b7;
+  --color-amber-400: #34d399;
+  --color-amber-500: #10b981;
+  --color-amber-600: #059669;
+  --color-amber-700: #047857;
+  --color-amber-800: #065f46;
+  --color-amber-900: #064e3b;
+  --color-amber-950: #022c22;
+}
+
+/* 3. الورد الدمشقي (Damascus Rose & Linen - Light) */
+:root[data-theme="damascus"] {
+  --color-slate-50: #fcf7f8;
+  --color-slate-100: #f6eaed;
+  --color-slate-200: #e8d3da;
+  --color-slate-300: #d3b2be;
+  --color-slate-400: #8c6674;
+  --color-slate-500: #6b4754;
+  --color-slate-600: #51323e;
+  --color-slate-700: #3c222c;
+  --color-slate-800: #29161d;
+  --color-slate-900: #1c0e13;
+  --color-slate-950: #12080c;
+
+  --color-amber-50: #fdf2f8;
+  --color-amber-100: #fce7f3;
+  --color-amber-200: #fbcfe8;
+  --color-amber-300: #f9a8d4;
+  --color-amber-400: #f472b6;
+  --color-amber-500: #ec4899;
+  --color-amber-600: #be185d;
+  --color-amber-700: #9d174d;
+  --color-amber-800: #831843;
+  --color-amber-900: #500724;
+  --color-amber-950: #3b0419;
+}
+
+/* 4. حبر القيروان (Qayrawan Lapis & Vellum - Light) */
+:root[data-theme="qayrawan"] {
+  --color-slate-50: #f5f8fd;
+  --color-slate-100: #e8effa;
+  --color-slate-200: #d1def3;
+  --color-slate-300: #b1c6ea;
+  --color-slate-400: #647b9e;
+  --color-slate-500: #465b7e;
+  --color-slate-600: #314464;
+  --color-slate-700: #22314b;
+  --color-slate-800: #162236;
+  --color-slate-900: #0e1626;
+  --color-slate-950: #080d18;
+
+  --color-amber-50: #eff6ff;
+  --color-amber-100: #dbeafe;
+  --color-amber-200: #bfdbfe;
+  --color-amber-300: #93c5fd;
+  --color-amber-400: #60a5fa;
+  --color-amber-500: #3b82f6;
+  --color-amber-600: #2563eb;
+  --color-amber-700: #1d4ed8;
+  --color-amber-800: #1e40af;
+  --color-amber-900: #1e3a8a;
+  --color-amber-950: #172554;
+}
+
+/* 5. المحراب الليلي (Midnight Observatory - Default Dark) uses Tailwind default slate + amber */
+
+/* 6. الكسوة والذهب (Kaaba Kiswa Onyx & 24K Gold - Dark) */
+:root[data-theme="kiswa"] {
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f4f4f5;
+  --color-slate-200: #e4e4e7;
+  --color-slate-300: #d4d4d8;
+  --color-slate-400: #a1a1aa;
+  --color-slate-500: #71717a;
+  --color-slate-600: #52525b;
+  --color-slate-700: #2e2e33;
+  --color-slate-800: #1d1d21;
+  --color-slate-900: #121215;
+  --color-slate-950: #08080a;
+
+  --color-amber-50: #fefce8;
+  --color-amber-100: #fef9c3;
+  --color-amber-200: #fef08a;
+  --color-amber-300: #fde047;
+  --color-amber-400: #facc15;
+  --color-amber-500: #eab308;
+  --color-amber-600: #ca8a04;
+  --color-amber-700: #a16207;
+  --color-amber-800: #854d0e;
+  --color-amber-900: #713f12;
+  --color-amber-950: #3a1f07;
+}
+
+/* 7. ليالي غرناطة (Granada Cypress & Jade - Dark) */
+:root[data-theme="granada"] {
+  --color-slate-50: #ecfdf5;
+  --color-slate-100: #d1fae5;
+  --color-slate-200: #bae6d2;
+  --color-slate-300: #93cab3;
+  --color-slate-400: #6ca48e;
+  --color-slate-500: #497d68;
+  --color-slate-600: #2c5a47;
+  --color-slate-700: #173d2f;
+  --color-slate-800: #102a20;
+  --color-slate-900: #0a1d16;
+  --color-slate-950: #05110c;
+
+  --color-amber-50: #ecfdf5;
+  --color-amber-100: #d1fae5;
+  --color-amber-200: #a7f3d0;
+  --color-amber-300: #6ee7b7;
+  --color-amber-400: #34d399;
+  --color-amber-500: #10b981;
+  --color-amber-600: #059669;
+  --color-amber-700: #047857;
+  --color-amber-800: #065f46;
+  --color-amber-900: #064e3b;
+  --color-amber-950: #03261d;
+}
+
+/* 8. قباب سمرقند (Samarkand Ultramarine & Turquoise - Dark) */
+:root[data-theme="samarkand"] {
+  --color-slate-50: #f0fdff;
+  --color-slate-100: #e0f7fa;
+  --color-slate-200: #bae6fd;
+  --color-slate-300: #90c2e0;
+  --color-slate-400: #6797b8;
+  --color-slate-500: #447294;
+  --color-slate-600: #285173;
+  --color-slate-700: #183654;
+  --color-slate-800: #10263d;
+  --color-slate-900: #0b1a2b;
+  --color-slate-950: #06101b;
+
+  --color-amber-50: #ecfeff;
+  --color-amber-100: #cffafe;
+  --color-amber-200: #a5f3fc;
+  --color-amber-300: #67e8f9;
+  --color-amber-400: #22d3ee;
+  --color-amber-500: #06b6d4;
+  --color-amber-600: #0891b2;
+  --color-amber-700: #0e7490;
+  --color-amber-800: #155e75;
+  --color-amber-900: #164e63;
+  --color-amber-950: #083344;
+}
+
+/* 9. السديم البنفسجي (Royal Amethyst Night - Dark) */
+:root[data-theme="amethyst"] {
+  --color-slate-50: #faf5ff;
+  --color-slate-100: #f3e8ff;
+  --color-slate-200: #e4d2f8;
+  --color-slate-300: #cbb0ea;
+  --color-slate-400: #9c80bf;
+  --color-slate-500: #785b9c;
+  --color-slate-600: #573e78;
+  --color-slate-700: #392754;
+  --color-slate-800: #241738;
+  --color-slate-900: #160e24;
+  --color-slate-950: #0b0613;
+
+  --color-amber-50: #faf5ff;
+  --color-amber-100: #f3e8ff;
+  --color-amber-200: #e9d5ff;
+  --color-amber-300: #d8b4fe;
+  --color-amber-400: #c084fc;
+  --color-amber-500: #a855f7;
+  --color-amber-600: #9333ea;
+  --color-amber-700: #7e22ce;
+  --color-amber-800: #6b21a8;
+  --color-amber-900: #581c87;
+  --color-amber-950: #3b0764;
+}
+
 /* Custom 2026 Sleek Scrollbars */
 ::-webkit-scrollbar {
   width: 5px;
@@ -19,25 +261,16 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: color-mix(in srgb, var(--color-slate-400) 40%, transparent);
   border-radius: 9999px;
   transition: background 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.6);
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.5);
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 0.8);
+  background: color-mix(in srgb, var(--color-slate-500) 65%, transparent);
 }
 
 @layer utilities {
-  /* Hide scrollbar for Chrome, Safari and Opera */
   .no-scrollbar::-webkit-scrollbar,
   .scrollbar-none::-webkit-scrollbar {
     display: none;
@@ -52,12 +285,22 @@
     height: 3px;
   }
   .custom-header-scroll::-webkit-scrollbar-thumb {
-    background: rgba(217, 119, 6, 0.4);
+    background: color-mix(in srgb, var(--color-amber-600) 45%, transparent);
     border-radius: 4px;
   }
 }
 
-/* Global smooth theme transitions & focus rings */
+/* Global smooth theme transitions, full-viewport app lock & focus rings */
+html,
+body,
+#root {
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
 body {
   transition: background-color 0.25s ease, color 0.25s ease;
   -webkit-font-smoothing: antialiased;
@@ -68,8 +311,37 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #d97706;
+  outline: 2px solid var(--theme-accent-focus, var(--color-amber-600));
   outline-offset: 1px;
+}
+
+/* Balanced Prose Hierarchy inside Markdown Messages & Outputs */
+.markdown-body h1 {
+  font-size: 1.25em;
+  line-height: 1.4;
+  margin-top: 0.9em;
+  margin-bottom: 0.45em;
+}
+.markdown-body h2 {
+  font-size: 1.125em;
+  line-height: 1.45;
+  margin-top: 0.85em;
+  margin-bottom: 0.4em;
+}
+.markdown-body h3 {
+  font-size: 1.02em;
+  line-height: 1.5;
+  margin-top: 0.75em;
+  margin-bottom: 0.35em;
+}
+.markdown-body p {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+.markdown-body ul,
+.markdown-body ol {
+  margin-top: 0.45em;
+  margin-bottom: 0.55em;
 }
 
 /* Gemini Live Streaming Cursor & Sparkle Animations (Compositor-only) */
@@ -241,7 +513,7 @@ h1, h2, h3 {
   }
 }
 
-/* Offline-safe subtle geometric lattice background (replaces external texture URL) */
+/* Offline-safe subtle geometric lattice patterns customized per theme */
 .bg-arabesque-pattern {
   background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23b45309' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M24 0L48 24L24 48L0 24Z'/%3E%3Ccircle cx='24' cy='24' r='8'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 48px 48px;
@@ -249,4 +521,39 @@ h1, h2, h3 {
 
 .dark .bg-arabesque-pattern {
   background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23f59e0b' stroke-opacity='0.05' stroke-width='1'%3E%3Cpath d='M24 0L48 24L24 48L0 24Z'/%3E%3Ccircle cx='24' cy='24' r='8'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+:root[data-theme="andalus"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='52' height='52' viewBox='0 0 52 52' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23059669' stroke-opacity='0.075' stroke-width='1'%3E%3Cpath d='M26 2L33 19L50 26L33 33L26 50L19 33L2 26L19 19Z'/%3E%3Ccircle cx='26' cy='26' r='5'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 52px 52px;
+}
+
+:root[data-theme="damascus"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='56' height='56' viewBox='0 0 56 56' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23be185d' stroke-opacity='0.065' stroke-width='1'%3E%3Ccircle cx='28' cy='28' r='14'/%3E%3Ccircle cx='28' cy='28' r='5'/%3E%3Cpath d='M28 0V56M0 28H56' stroke-opacity='0.035'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 56px 56px;
+}
+
+:root[data-theme="qayrawan"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='44' height='44' viewBox='0 0 44 44' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%232563eb' stroke-opacity='0.065' stroke-width='1'%3E%3Crect x='8' y='8' width='28' height='28' transform='rotate(45 22 22)'/%3E%3Crect x='11' y='11' width='22' height='22'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 44px 44px;
+}
+
+:root[data-theme="kiswa"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23eab308' stroke-opacity='0.07' stroke-width='1'%3E%3Cpath d='M24 2L46 24L24 46L2 24Z'/%3E%3Cpath d='M24 10L38 24L24 38L10 24Z'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 48px 48px;
+}
+
+:root[data-theme="granada"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='52' height='52' viewBox='0 0 52 52' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2310b981' stroke-opacity='0.07' stroke-width='1'%3E%3Cpath d='M26 2L33 19L50 26L33 33L26 50L19 33L2 26L19 19Z'/%3E%3Ccircle cx='26' cy='26' r='6'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 52px 52px;
+}
+
+:root[data-theme="samarkand"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='50' height='50' viewBox='0 0 50 50' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2306b6d4' stroke-opacity='0.075' stroke-width='1'%3E%3Cpolygon points='25,3 44,14 44,36 25,47 6,36 6,14'/%3E%3Ccircle cx='25' cy='25' r='7'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 50px 50px;
+}
+
+:root[data-theme="amethyst"] .bg-arabesque-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='54' height='54' viewBox='0 0 54 54' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23c084fc' stroke-opacity='0.07' stroke-width='1'%3E%3Cpath d='M27 3L31 23L51 27L31 31L27 51L23 31L3 27L23 23Z'/%3E%3Ccircle cx='27' cy='27' r='12' stroke-opacity='0.04'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 54px 54px;
 }

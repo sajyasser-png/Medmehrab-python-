@@ -475,8 +475,9 @@ export default function QuranAudioPlayer({
               {[0.75, 1, 1.25, 1.5].map(rate => (
                 <button
                   key={rate}
+                  type="button"
                   onClick={() => changeRate(rate)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums transition-all ${
+                  className={`h-7 px-2 rounded-lg text-xs font-mono font-bold tabular-nums transition-all ${
                     playbackRate === rate
                       ? 'bg-amber-600 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -547,11 +548,11 @@ export default function QuranAudioPlayer({
           )}
 
           {/* Verses Container */}
-          <div className="max-h-[380px] overflow-y-auto p-3 rounded-xl bg-amber-50/40 dark:bg-slate-950/50 border border-amber-200/60 dark:border-slate-800 space-y-2">
+          <div className="max-h-[340px] overflow-y-auto p-3.5 rounded-xl bg-amber-50/40 dark:bg-slate-950/50 border border-amber-200/60 dark:border-slate-800 space-y-2">
             {filteredAyahs.length === 0 ? (
               <p className="text-center text-slate-400 text-xs py-4">لم يتم العثور على نتائج للبحث</p>
             ) : (
-              <div className="leading-[2.4] text-justify text-base sm:text-lg font-serif text-slate-900 dark:text-amber-50 tracking-wide">
+              <div className="leading-[2.05] text-justify text-[15.5px] sm:text-[17.5px] font-serif text-slate-900 dark:text-amber-50">
                 {filteredAyahs.map((ayah, index) => {
                   const isCurrentPlaying = playMode === 'ayah' && index === currentAyahIndex;
 
@@ -582,12 +583,12 @@ export default function QuranAudioPlayer({
       {/* Comprehensive Reciter & Rewaya Selection Modal */}
       {isReciterModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn text-right"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-fadeIn text-right"
           dir="rtl"
           onClick={() => setIsReciterModalOpen(false)}
         >
           <div
-            className="relative w-full max-w-4xl max-h-[90vh] bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+            className="relative w-full max-w-3xl max-h-[86vh] bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             

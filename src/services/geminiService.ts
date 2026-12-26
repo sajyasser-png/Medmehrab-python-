@@ -534,3 +534,44 @@ export async function explainAndFixCodeError(
     };
   }
 }
+
+export interface GeminiSpeechResult {
+  blobUrl: string;
+  blob: Blob;
+  model: string;
+  voice: string;
+}
+
+export async function synthesizeGeminiSpeech(
+  text: string,
+  voice: string = 'Kore',
+  signal?: AbortSignal
+): Promise<GeminiSpeechResult> {
+  const res = await fetch('/api/gemini/tts', {
+    method: 'POST',
+    headers: getRequestHeaders(),
+    body: JSON.stringify({ text, voice }),
+    signal,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.audioBase64) {
+    throw new Error(data?.error || 'تعذر توليد الصوت عبر نماذج Gemini الصوتية.');
+  }
+
+  const binary = atob(data.audioBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: data.mimeType || 'audio/wav' });
+  const blobUrl = URL.createObjectURL(blob);
+
+  return {
+    blobUrl,
+    blob,
+    model: data.model || 'gemini-3.8-flash-lite-tts',
+    voice: data.voice || voice,
+  };
+}
+
