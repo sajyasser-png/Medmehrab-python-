@@ -20,7 +20,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const DEFAULT_MODEL = 'gemini-3-flash-preview';
-const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-4-hydrogen', 'gemini-3-flash-preview'];
+const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-4-hydrogen'];
 const MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const modelCooldowns = new Map<string, number>();
 
@@ -117,6 +117,7 @@ function getAiClient(customKey?: string): GoogleGenAI {
   }
   return new GoogleGenAI({
     apiKey,
+    apiVersion: 'v1beta',
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -1088,13 +1089,19 @@ async function startServer() {
 
   // Streaming SSE chat endpoint
   app.post('/api/gemini/chat/stream', async (req, res) => {
+    res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
+    if (req.httpVersionMajor < 2) {
+      res.setHeader('Connection', 'keep-alive');
+    }
     res.setHeader('X-Accel-Buffering', 'no');
     if (typeof (res as any).flushHeaders === 'function') {
       (res as any).flushHeaders();
     }
+    try {
+      res.write(': stream-open\n\n');
+    } catch {}
 
     let clientClosed = false;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;

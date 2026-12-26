@@ -96,6 +96,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    fetch('/api/health', { credentials: 'same-origin', cache: 'no-store' }).catch(() => {});
     fetchServerKeyStatus().then((status) => setApiKeyStatus(status));
   }, []);
 

@@ -14,17 +14,31 @@ export default defineConfig(() => {
         injectRegister: false,
         manifest: false,
         workbox: {
-          cacheId: 'mihrab-quran-v4',
+          cacheId: 'mihrab-quran-v5',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
           ignoreURLParametersMatching: [/^v$/],
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallback: null,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['assets/aistudio/**', 'pwa-screenshot-*.png'],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ request }) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'html-nav-cache',
+                networkTimeoutSeconds: 4,
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

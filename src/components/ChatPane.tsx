@@ -382,9 +382,12 @@ function ChatPane({
   // Update active session messages (stable reference)
   const updateActiveSessionMessages = useCallback(
     (updater: (prevMessages: Message[]) => Message[], customTitle?: string) => {
-      const targetSessionId = latestStateRef.current.activeSessionId;
-      setSessions((prevSessions) =>
-        prevSessions.map((sess) => {
+      const requestedSessionId = latestStateRef.current.activeSessionId;
+      setSessions((prevSessions) => {
+        const targetSessionId = prevSessions.some((s) => s.id === requestedSessionId)
+          ? requestedSessionId
+          : prevSessions[0]?.id;
+        return prevSessions.map((sess) => {
           if (sess.id !== targetSessionId) return sess;
           const newMsgs = updater(sess.messages);
           let newTitle = sess.title;
@@ -404,8 +407,8 @@ function ChatPane({
             updatedAt: Date.now(),
             messages: newMsgs,
           };
-        })
-      );
+        });
+      });
     },
     []
   );

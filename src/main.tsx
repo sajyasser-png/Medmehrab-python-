@@ -5,15 +5,6 @@ import './index.css';
 
 // Register PWA Service Worker for full browser installability (3-dots install & offline support)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  let refreshing = false;
-  const hadController = Boolean(navigator.serviceWorker.controller);
-
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController && !refreshing) {
-      refreshing = true;
-      window.location.reload();
-    }
-  });
 
   const registerSW = () => {
     navigator.serviceWorker

@@ -43,8 +43,11 @@ export function getApiKeyStatus(): ApiKeyStatus {
 
 export async function fetchServerKeyStatus(): Promise<ApiKeyStatus> {
   try {
-    const res = await fetch('/api/gemini/key-status');
-    if (res.ok) {
+    const res = await fetch('/api/gemini/key-status', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (res.ok && !isHtmlProxyResponse(res)) {
       const data = await res.json();
       serverHasEnvKey = Boolean(data?.hasEnvKey);
       serverMaskedEnvKey = data?.maskedKey || '';
@@ -63,6 +66,8 @@ export async function testApiKeyConnection(
     const keyToSend = testKey !== undefined ? testKey.trim() : getCustomApiKey();
     const res = await fetch('/api/gemini/test-key', {
       method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',
         ...(keyToSend ? { 'x-gemini-api-key': keyToSend } : {}),
@@ -92,6 +97,23 @@ function getRequestHeaders(): Record<string, string> {
     headers['x-gemini-api-key'] = customKey;
   }
   return headers;
+}
+
+function isHtmlProxyResponse(res: Response): boolean {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('text/html');
+}
+
+async function warmupApiSession(): Promise<void> {
+  try {
+    await fetch('/api/health', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch {
+    // Ignore warmup failures; subsequent request will surface any real error
+  }
 }
 
 export interface ModelOption {
@@ -308,30 +330,71 @@ export async function sendChatMessage(
   systemInstruction: string,
   modelName: string = DEFAULT_MODEL_ID,
   currentImagesBase64: string[] = [],
-  settings: AdvancedSettings = DEFAULT_SETTINGS
+  settings: AdvancedSettings = DEFAULT_SETTINGS,
+  signal?: AbortSignal
 ): Promise<{ text: string; functionCalls?: any[]; groundingMetadata?: any; usedModel?: string }> {
-  const res = await fetch('/api/gemini/chat', {
-    method: 'POST',
-    headers: getRequestHeaders(),
-    body: JSON.stringify({
-      messages,
-      systemInstruction,
-      modelName: resolveActualModelId(modelName),
-      currentImagesBase64,
-      settings,
-    }),
+  const payload = JSON.stringify({
+    messages,
+    systemInstruction,
+    modelName: resolveActualModelId(modelName),
+    currentImagesBase64,
+    settings,
   });
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.error || 'فشل الاتصال بخادم الذكاء الاصطناعي.');
+  let lastErr: any = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await fetch('/api/gemini/chat', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: getRequestHeaders(),
+        signal,
+        body: payload,
+      });
+
+      if (isHtmlProxyResponse(res)) {
+        if (attempt === 0) {
+          await warmupApiSession();
+          continue;
+        }
+        throw new Error('استلم المتصفح استجابة بوابة غير صالحة من الخادم. يرجى إعادة المحاولة أو تحديث الصفحة.');
+      }
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || `فشل الاتصال بخادم الذكاء الاصطناعي (${res.status}).`);
+      }
+      if (!data || typeof data !== 'object') {
+        if (attempt === 0) {
+          await warmupApiSession();
+          continue;
+        }
+        throw new Error('تعذر قراءة استجابة الخادم بشكل صحيح.');
+      }
+      return {
+        text: data.text || '',
+        functionCalls: data.functionCalls,
+        groundingMetadata: data.groundingMetadata,
+        usedModel: data.usedModel,
+      };
+    } catch (err: any) {
+      if (signal?.aborted || err?.name === 'AbortError') {
+        throw err;
+      }
+      lastErr = err;
+      if (attempt === 0) {
+        await warmupApiSession();
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      throw err;
+    }
   }
-  return {
-    text: data.text || '',
-    functionCalls: data.functionCalls,
-    groundingMetadata: data.groundingMetadata,
-    usedModel: data.usedModel,
-  };
+  throw lastErr || new Error('فشل الاتصال بخادم الذكاء الاصطناعي.');
 }
 
 export async function sendChatMessageStream(
@@ -367,14 +430,49 @@ export async function sendChatMessageStream(
   }
 
   let receivedDone = false;
+  let receivedServerError: Error | null = null;
   let finalResult: { text: string; functionCalls?: any[]; groundingMetadata?: any; usedModel?: string } = {
     text: '',
   };
 
+  const processSseLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const jsonStr = trimmed.slice(5).trim();
+    if (!jsonStr) return;
+
+    let event: any;
+    try {
+      event = JSON.parse(jsonStr);
+    } catch {
+      return;
+    }
+
+    if (event.type === 'status' && event.message) {
+      if (onStatus) onStatus(event.message);
+    } else if (event.type === 'chunk') {
+      finalResult.text = event.text || '';
+      if (onChunk) onChunk(finalResult.text);
+    } else if (event.type === 'done') {
+      receivedDone = true;
+      finalResult = {
+        text: event.text || finalResult.text,
+        functionCalls: event.functionCalls,
+        groundingMetadata: event.groundingMetadata,
+        usedModel: event.usedModel,
+      };
+    } else if (event.type === 'error') {
+      receivedServerError = new Error(event.message || 'فشل الاتصال بخادم Gemini.');
+      throw receivedServerError;
+    }
+  };
+
   try {
-    resetIdleTimer(20000);
+    resetIdleTimer(40000);
     const res = await fetch('/api/gemini/chat/stream', {
       method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
       headers: getRequestHeaders(),
       signal: internalController.signal,
       body: JSON.stringify({
@@ -386,8 +484,13 @@ export async function sendChatMessageStream(
       }),
     });
 
-    if (!res.ok || !res.body) {
-      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !res.body || isHtmlProxyResponse(res) || !contentType.includes('text/event-stream')) {
+      if (isHtmlProxyResponse(res)) {
+        await warmupApiSession();
+      }
+      if (onStatus) onStatus('جاري إكمال الطلب بالوضع المباشر...');
+      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings, signal);
     }
 
     const reader = res.body.getReader();
@@ -395,7 +498,7 @@ export async function sendChatMessageStream(
     let buffer = '';
 
     while (true) {
-      resetIdleTimer(22000);
+      resetIdleTimer(30000);
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
@@ -404,34 +507,15 @@ export async function sendChatMessageStream(
       buffer = lines.pop() || '';
 
       for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const jsonStr = trimmed.slice(5).trim();
-        if (!jsonStr) continue;
+        processSseLine(line);
+      }
+    }
 
-        let event: any;
-        try {
-          event = JSON.parse(jsonStr);
-        } catch {
-          continue;
-        }
-
-        if (event.type === 'status' && event.message) {
-          if (onStatus) onStatus(event.message);
-        } else if (event.type === 'chunk') {
-          finalResult.text = event.text || '';
-          if (onChunk) onChunk(finalResult.text);
-        } else if (event.type === 'done') {
-          receivedDone = true;
-          finalResult = {
-            text: event.text || finalResult.text,
-            functionCalls: event.functionCalls,
-            groundingMetadata: event.groundingMetadata,
-            usedModel: event.usedModel,
-          };
-        } else if (event.type === 'error') {
-          throw new Error(event.message || 'فشل الاتصال بخادم Gemini.');
-        }
+    // Flush any remaining decoder bytes and trailing line without final newline
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const line of buffer.split('\n')) {
+        processSseLine(line);
       }
     }
 
@@ -442,7 +526,7 @@ export async function sendChatMessageStream(
       !signal?.aborted
     ) {
       if (onStatus) onStatus('جاري إعادة المحاولة بالوضع المباشر...');
-      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings, signal);
     }
 
     return finalResult;
@@ -450,12 +534,15 @@ export async function sendChatMessageStream(
     if (signal?.aborted) {
       throw err;
     }
-    if (timedOut) {
-      if (finalResult.text.trim()) {
-        return finalResult;
-      }
-      if (onStatus) onStatus('تأخر البث المباشر — جاري جلب الرد بالوضع السريع...');
-      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings);
+    if (receivedServerError) {
+      throw receivedServerError;
+    }
+    if (finalResult.text.trim()) {
+      return finalResult;
+    }
+    if (timedOut || err?.name === 'TypeError' || err?.name === 'AbortError' || /fetch|network|stream|protocol|reset/i.test(String(err?.message || ''))) {
+      if (onStatus) onStatus('جاري إعادة المحاولة بالوضع المباشر...');
+      return await sendChatMessage(messages, systemInstruction, resolvedModel, currentImagesBase64, settings, signal);
     }
     throw err;
   } finally {
@@ -471,6 +558,8 @@ export async function executePythonCode(
 ): Promise<{ text: string; codeExecutionResult?: string; images?: string[] }> {
   const res = await fetch('/api/gemini/execute', {
     method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
     headers: getRequestHeaders(),
     body: JSON.stringify({
       code,
@@ -505,6 +594,8 @@ export async function explainAndFixCodeError(
   try {
     const res = await fetch('/api/gemini/debug', {
       method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
       headers: getRequestHeaders(),
       body: JSON.stringify({
         code,
@@ -549,6 +640,8 @@ export async function synthesizeGeminiSpeech(
 ): Promise<GeminiSpeechResult> {
   const res = await fetch('/api/gemini/tts', {
     method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
     headers: getRequestHeaders(),
     body: JSON.stringify({ text, voice }),
     signal,
